@@ -3,7 +3,11 @@ import { ObjectKind, DRAG_SENTINEL_KEY } from '@cardtable2/shared';
 import type { Container } from 'pixi.js';
 import type { SceneManager } from '../SceneManager';
 import type { SelectionManager } from './SelectionManager';
-import { getZoneWidth, getZoneHeight } from '../objects/zone/utils';
+import {
+  getZoneWidth,
+  getZoneHeight,
+  isDiscardZone,
+} from '../objects/zone/utils';
 
 /** A zone's body box (no label band), edges inclusive. */
 function getZoneBox(zone: TableObject): {
@@ -229,12 +233,24 @@ export class DragManager {
       }
     }
 
+    // A discard pile of 2+ cards pulls its zone along (a lone card drags out
+    // alone). The zone expansion below then carries everything else resting in it.
+    const actorId = selectionManager.getActorId();
+    for (const id of [...objectsToDrag]) {
+      const pile = sceneManager.getObject(id);
+      if (pile?._kind !== ObjectKind.Stack || !pile._containerId) continue;
+      if ((pile as StackObject)._cards.length < 2) continue;
+      const zone = sceneManager.getObject(pile._containerId);
+      if (zone?._kind !== ObjectKind.Zone || !isDiscardZone(zone)) continue;
+      if (zone._selectedBy && zone._selectedBy !== actorId) continue;
+      objectsToDrag.add(pile._containerId);
+    }
+
     // Dragging a zone carries what rests in it (and zones nested in it).
     // Attached children are skipped here: they arrive via the expansion below.
     const zoneWorklist = [...objectsToDrag].filter(
       (id) => sceneManager.getObject(id)?._kind === ObjectKind.Zone,
     );
-    const actorId = selectionManager.getActorId();
     for (let i = 0; i < zoneWorklist.length; i++) {
       const zone = sceneManager.getObject(zoneWorklist[i]);
       if (!zone) continue;

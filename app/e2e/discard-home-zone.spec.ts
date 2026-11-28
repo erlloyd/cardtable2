@@ -604,7 +604,7 @@ test.describe('Discard home zone — per-card routing (ct-1mv.8)', () => {
       await expect.poll(async () => (await pilesIn(page, zone)).length).toBe(1);
     });
 
-    test('E3b. card dropped onto the pile: pile keeps its zone, tags survive leaving it', async ({
+    test('E3b. card dropped onto the pile: pile keeps its zone; dragging the pile carries the zone', async ({
       page,
     }) => {
       await dragStackOnto(page, LONE, pile.pos);
@@ -616,13 +616,23 @@ test.describe('Discard home zone — per-card routing (ct-1mv.8)', () => {
       expect(merged.containerId).toBe(zone);
       expect(merged.cards.every((e) => e.homeZone === zone)).toBe(true);
 
+      const zoneBefore = await getObject(page, zone);
       await dragStackOnto(page, merged.pos, ELSEWHERE);
       await expect
-        .poll(async () => (await getObject(page, pile.id)).containerId ?? null)
-        .toBeNull();
+        .poll(async () => {
+          const { x, y } = (await getObject(page, pile.id)).pos;
+          return { x, y };
+        })
+        .toEqual(ELSEWHERE);
       const left = await getObject(page, pile.id);
+      expect(left.containerId).toBe(zone);
       expect(left.cards).toHaveLength(4);
       expect(left.cards.every((e) => e.homeZone === zone)).toBe(true);
+      const zoneAfter = await getObject(page, zone);
+      expect({ x: zoneAfter.pos.x, y: zoneAfter.pos.y }).toEqual({
+        x: zoneBefore.pos.x + (ELSEWHERE.x - merged.pos.x),
+        y: zoneBefore.pos.y + (ELSEWHERE.y - merged.pos.y),
+      });
     });
   });
 

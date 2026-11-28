@@ -36,6 +36,8 @@ function makeSceneManager(
       attachedToId?: string;
       attachedCardIds?: string[];
       meta?: Record<string, unknown>;
+      containerId?: string | null;
+      cardCount?: number;
     }
   > = {},
 ): SceneManager {
@@ -46,7 +48,10 @@ function makeSceneManager(
         _id: id,
         _kind: o.kind ?? ObjectKind.Stack,
         _pos: { x: o.x, y: o.y, r: o.r ?? 0 },
-        _containerId: 'c1',
+        _containerId: o.containerId === undefined ? 'c1' : o.containerId,
+        _cards: Array.from({ length: o.cardCount ?? 1 }, (_, i) => ({
+          code: `${id}-${i}`,
+        })),
         _sortKey: o.sortKey ?? '0',
         _locked: false,
         _selectedBy: o.selectedBy ?? null,
@@ -455,6 +460,81 @@ describe('DragManager', () => {
         'card',
       );
       expect(dragged).toEqual(['card']);
+    });
+  });
+
+  // ── A discard pile of 2+ cards pulls its zone ──
+  describe('startObjectDrag discard pile pulls its zone', () => {
+    const Z = ObjectKind.Zone;
+    const discardZone = {
+      x: 0,
+      y: 0,
+      kind: Z,
+      meta: { width: 71, height: 96, isDiscardZone: true },
+    };
+
+    function dragPile(
+      objects: Parameters<typeof makeSceneManager>[0],
+      selected: string[] = [],
+    ): string[] {
+      const sm = makeSceneManager(objects);
+      drag.prepareObjectDrag('p', 0, 0);
+      return drag.startObjectDrag(sm, makeSelectionManager(selected));
+    }
+
+    const pile = { x: 0, y: 0, containerId: 'z', cardCount: 2 };
+
+    it('drags the zone and what rests in it, not loose objects outside', () => {
+      const dragged = dragPile({
+        z: discardZone,
+        p: pile,
+        t: { x: 5, y: 10, kind: ObjectKind.Token },
+        o: { x: 200, y: 0 },
+      });
+      expect(new Set(dragged)).toEqual(new Set(['p', 'z', 't']));
+    });
+
+    it('leaves a 1-card pile alone', () => {
+      const dragged = dragPile({
+        z: discardZone,
+        p: { ...pile, cardCount: 1 },
+        t: { x: 5, y: 10, kind: ObjectKind.Token },
+      });
+      expect(dragged).toEqual(['p']);
+    });
+
+    it('leaves the pile alone when another actor holds the zone', () => {
+      const dragged = dragPile({
+        z: { ...discardZone, selectedBy: 'other-actor' },
+        p: pile,
+      });
+      expect(dragged).toEqual(['p']);
+    });
+
+    it('ignores a container zone that is not a discard zone', () => {
+      const dragged = dragPile({
+        z: { x: 0, y: 0, kind: Z, meta: { width: 71, height: 96 } },
+        p: pile,
+      });
+      expect(dragged).toEqual(['p']);
+    });
+
+    it('ignores a container id that is not in the scene', () => {
+      const dragged = dragPile({ p: { ...pile, containerId: 'gone' } });
+      expect(dragged).toEqual(['p']);
+    });
+
+    it('applies to every selected pile in a multi-selection', () => {
+      const dragged = dragPile(
+        {
+          z: discardZone,
+          p: pile,
+          o: { x: 300, y: 0 },
+          t: { x: 5, y: 10, kind: ObjectKind.Token },
+        },
+        ['p', 'o'],
+      );
+      expect(new Set(dragged)).toEqual(new Set(['p', 'o', 'z', 't']));
     });
   });
 });

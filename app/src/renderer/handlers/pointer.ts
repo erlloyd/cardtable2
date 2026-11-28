@@ -13,7 +13,7 @@ import {
   type TableObject,
 } from '@cardtable2/shared';
 import type { RendererContext } from '../RendererContext';
-import { snapMultipleToGrid } from '../../utils/gridSnap';
+import { computeDragSnap } from '../dragSnap';
 import { getBehaviors } from '../objects';
 import {
   STACK_WIDTH,
@@ -485,26 +485,11 @@ export function handlePointerMove(
         if (context.gridSnapEnabled) {
           const draggedIds = context.drag.getDraggedObjectIds();
 
-          // Gather all dragged objects with their current positions
-          const objectsToSnap: Array<{
-            id: string;
-            pos: { x: number; y: number; r: number };
-          }> = [];
-
-          for (const objectId of draggedIds) {
-            const obj = context.sceneManager.getObject(objectId);
-            if (!obj) {
-              console.warn(
-                `[pointer] Cannot calculate snap position for object ${objectId}: Object not found. ` +
-                  'Drag state may be stale.',
-              );
-              continue;
-            }
-            objectsToSnap.push({ id: objectId, pos: obj._pos });
-          }
-
-          // Calculate collision-free snapped positions for all objects
-          const snappedPositions = snapMultipleToGrid(objectsToSnap, true);
+          // Rigid groups snap as one; ghosts match where the drop lands
+          const snappedPositions = computeDragSnap(
+            draggedIds,
+            context.sceneManager,
+          );
 
           // Convert to ghost data format
           const ghostData: Array<{
@@ -1130,26 +1115,10 @@ function clearDragState(
       if (context.gridSnapEnabled) {
         const draggedIds = context.drag.getDraggedObjectIds();
 
-        // Gather all dragged objects with their current positions
-        const objectsToSnap: Array<{
-          id: string;
-          pos: { x: number; y: number; r: number };
-        }> = [];
-
-        for (const objectId of draggedIds) {
-          const obj = context.sceneManager.getObject(objectId);
-          if (!obj) {
-            console.warn(
-              `[pointer] Cannot snap object ${objectId}: Object not found during drop. ` +
-                'This object will not be snapped to grid.',
-            );
-            continue;
-          }
-          objectsToSnap.push({ id: objectId, pos: obj._pos });
-        }
-
-        // Calculate collision-free snapped positions
-        const snappedPositions = snapMultipleToGrid(objectsToSnap, true);
+        const snappedPositions = computeDragSnap(
+          draggedIds,
+          context.sceneManager,
+        );
 
         // Apply snapped positions to objects
         let snappedCount = 0;

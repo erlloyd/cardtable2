@@ -71,6 +71,27 @@ describe('Stack Behaviors - Visual Rendering', () => {
     };
   });
 
+  describe('Drag action preview label', () => {
+    it.each(['stack', 'attach'] as const)(
+      'draws the %s label below the card so it cannot overprint a zone label above',
+      (preview) => {
+        const container = StackBehaviors.render(createTestStack(), {
+          ...mockContext,
+          dragActionPreview: preview,
+        });
+
+        const label = container.children.find(
+          (c): c is Text =>
+            c instanceof Text &&
+            c.text === (preview === 'stack' ? 'Stack' : 'Attach'),
+        );
+        expect(label).toBeDefined();
+        expect(label!.anchor.y).toBe(0);
+        expect(label!.y).toBeGreaterThan(44);
+      },
+    );
+  });
+
   describe('3D Effect Rendering', () => {
     it('renders 3D offset rectangle for stacks with 2+ cards', () => {
       const stack = createTestStack({

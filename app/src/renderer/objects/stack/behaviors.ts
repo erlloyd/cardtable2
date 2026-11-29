@@ -945,7 +945,8 @@ function renderDropZoneOverlay(
     container.addChild(borderGraphic);
   }
 
-  // Action preview label on the dragged card (above the card so it's always visible)
+  // Action preview label on the dragged card. Below the card: zone labels (and a
+  // carried zone's label) sit above, so this can't overprint them.
   if (ctx.dragActionPreview) {
     const labelText = ctx.dragActionPreview === 'stack' ? 'Stack' : 'Attach';
     const label = ctx.createText({
@@ -957,8 +958,8 @@ function renderDropZoneOverlay(
         stroke: { color: 0x000000, width: 3 },
       },
     });
-    label.anchor.set(0.5, 1);
-    label.position.set(0, -STACK_HEIGHT / 2 - 6);
+    label.anchor.set(0.5, 0);
+    label.position.set(0, STACK_HEIGHT / 2 + 6);
     label.rotation = counterRotation;
     container.addChild(label);
   }

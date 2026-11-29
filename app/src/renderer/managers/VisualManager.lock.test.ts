@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Application, CanvasTextMetrics, Text, TextStyle } from 'pixi.js';
-import type { Container } from 'pixi.js';
+import {
+  Application,
+  CanvasTextMetrics,
+  Container,
+  Text,
+  TextStyle,
+} from 'pixi.js';
 import { ObjectKind } from '@cardtable2/shared';
 import type { TableObject } from '@cardtable2/shared';
 import { getBehaviors } from '../objects';
@@ -77,6 +82,24 @@ describe('VisualManager - lock badge', () => {
     const unlocked = setup('s2', ObjectKind.Stack, false);
     expect(hasBadge(locked)).toBe(true);
     expect(hasBadge(unlocked)).toBe(false);
+  });
+
+  it('shows the badge when a locked object is added to the scene (reload path)', () => {
+    const world = new Container();
+    const addLocked = (id: string, kind: ObjectKind, locked: boolean) => {
+      const obj = makeObject(kind, locked);
+      objects.set(id, obj);
+      const sm = {
+        addObject: vi.fn(),
+        getObject: (oid: string) => objects.get(oid),
+        getAllObjects: () => objects,
+      } as unknown as SceneManager;
+      visualManager.addObject(id, obj, sm, world);
+      return visualManager.getVisual(id)!;
+    };
+    expect(hasBadge(addLocked('s1', ObjectKind.Stack, true))).toBe(true);
+    expect(hasBadge(addLocked('z1', ObjectKind.Zone, true))).toBe(true);
+    expect(hasBadge(addLocked('s2', ObjectKind.Stack, false))).toBe(false);
   });
 
   it('adds and removes the badge as _locked changes on an existing object', () => {

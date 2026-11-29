@@ -371,6 +371,10 @@ export class VisualManager {
     );
     visual.addChild(shapeGraphic);
 
+    if (obj._locked) {
+      visual.addChild(this.createLockBadge(obj, shapeGraphic));
+    }
+
     // Position the visual
     visual.x = obj._pos.x;
     visual.y = obj._pos.y;

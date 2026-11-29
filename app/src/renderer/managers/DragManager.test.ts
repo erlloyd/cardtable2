@@ -34,6 +34,7 @@ function makeSceneManager(
       kind?: ObjectKind;
       sortKey?: string;
       selectedBy?: string;
+      locked?: boolean;
       attachedToId?: string;
       attachedCardIds?: string[];
       meta?: Record<string, unknown>;
@@ -54,7 +55,7 @@ function makeSceneManager(
           code: `${id}-${i}`,
         })),
         _sortKey: o.sortKey ?? '0',
-        _locked: false,
+        _locked: o.locked ?? false,
         _selectedBy: o.selectedBy ?? null,
         _meta: o.meta ?? {},
         ...(o.attachedToId ? { _attachedToId: o.attachedToId } : {}),
@@ -346,6 +347,53 @@ describe('DragManager', () => {
     });
   });
 
+  // ── Locked objects are never dragged ──
+  describe('startObjectDrag locked objects', () => {
+    const Z = ObjectKind.Zone;
+    const zone = {
+      x: 0,
+      y: 0,
+      kind: Z,
+      meta: { width: 200, height: 100 },
+    };
+
+    it('does not carry a locked object inside a dragged zone', () => {
+      const sm = makeSceneManager({
+        zone,
+        locked: { x: 0, y: 0, locked: true },
+        free: { x: 10, y: 0 },
+      });
+      drag.prepareObjectDrag('zone', 0, 0);
+      const dragged = drag.startObjectDrag(sm, makeSelectionManager());
+      expect(dragged).toContain('free');
+      expect(dragged).not.toContain('locked');
+    });
+
+    it('keeps a locked attached child of a dragged parent', () => {
+      const sm = makeSceneManager({
+        parent: { x: 0, y: 0, attachedCardIds: ['child'] },
+        child: { x: 0, y: 0, attachedToId: 'parent', locked: true },
+      });
+      drag.prepareObjectDrag('parent', 0, 0);
+      const dragged = drag.startObjectDrag(sm, makeSelectionManager());
+      expect(dragged).toEqual(expect.arrayContaining(['parent', 'child']));
+    });
+
+    it('a locked zone in a multi-selection stays put and carries nothing', () => {
+      const sm = makeSceneManager({
+        zone: { ...zone, locked: true },
+        card: { x: 500, y: 500 },
+        inside: { x: 0, y: 0 },
+      });
+      drag.prepareObjectDrag('card', 0, 0);
+      const dragged = drag.startObjectDrag(
+        sm,
+        makeSelectionManager(['zone', 'card']),
+      );
+      expect(dragged).toEqual(['card']);
+    });
+  });
+
   // ── Dragging a zone carries what rests in it ──
   describe('startObjectDrag zone carry', () => {
     const Z = ObjectKind.Zone;
@@ -510,6 +558,29 @@ describe('DragManager', () => {
         p: pile,
       });
       expect(dragged).toEqual(['p']);
+    });
+
+    it('a locked zone is not pulled: the pile drags alone, nothing pile-carried', () => {
+      const dragged = dragPile({
+        z: { ...discardZone, locked: true },
+        p: pile,
+        t: { x: 5, y: 10, kind: ObjectKind.Token },
+      });
+      expect(dragged).toEqual(['p']);
+      expect(drag.getPileCarriedIds().size).toBe(0);
+    });
+
+    it('a locked pile does not pull its unlocked zone', () => {
+      const dragged = dragPile(
+        {
+          z: discardZone,
+          p: { ...pile, locked: true },
+          o: { x: 300, y: 0 },
+        },
+        ['p', 'o'],
+      );
+      expect(dragged).toEqual(['o']);
+      expect(drag.getPileCarriedIds().size).toBe(0);
     });
 
     it('ignores a container zone that is not a discard zone', () => {

@@ -883,6 +883,39 @@ describe('lock-object / unlock-object actions', () => {
     expect(action('unlock-object').isAvailable(ctxFor([id]))).toBe(true);
   });
 
+  it('a mixed selection offers both; L locks all, Shift+L unlocks all', () => {
+    const ids = [stack(), stack(), stack()];
+    void action('lock-object').execute(ctxFor([ids[0]]));
+    const mixed = ctxFor(ids);
+    expect(action('lock-object').isAvailable(mixed)).toBe(true);
+    expect(action('unlock-object').isAvailable(mixed)).toBe(true);
+
+    void action('lock-object').execute(mixed);
+    for (const id of ids) {
+      expect(store.getObjectYMap(id)!.get('_locked')).toBe(true);
+    }
+
+    void action('unlock-object').execute(ctxFor([ids[1]]));
+    void action('unlock-object').execute(ctxFor(ids));
+    for (const id of ids) {
+      expect(store.getObjectYMap(id)!.get('_locked')).toBe(false);
+    }
+  });
+
+  it('labels count the selection like Shuffle, with distinct icons', () => {
+    const ids = [stack(), stack(), stack()];
+    const lock = action('lock-object');
+    const unlock = action('unlock-object');
+    const label = (a: typeof lock, c: ActionContext) =>
+      typeof a.label === 'function' ? a.label(c) : a.label;
+
+    expect(label(lock, ctxFor([ids[0]]))).toBe('Lock Object');
+    expect(label(lock, ctxFor(ids))).toBe('Lock 3 Objects');
+    expect(label(unlock, ctxFor([ids[0]]))).toBe('Unlock Object');
+    expect(label(unlock, ctxFor(ids))).toBe('Unlock 3 Objects');
+    expect(lock.icon).not.toBe(unlock.icon);
+  });
+
   it('neither is available with an empty selection', () => {
     expect(action('lock-object').isAvailable(ctxFor([]))).toBe(false);
     expect(action('unlock-object').isAvailable(ctxFor([]))).toBe(false);

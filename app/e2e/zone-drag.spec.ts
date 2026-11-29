@@ -27,6 +27,7 @@ interface StoreObject {
   _pos: { x: number; y: number; r: number };
   _cards?: CardEntry[];
   _containerId?: string | null;
+  _selectedBy?: string | null;
 }
 
 interface PageTestStore {
@@ -397,4 +398,48 @@ test.describe('Zone drag carries contents (ct-623)', () => {
     expectUnmoved(before, after, ['e']);
     expect(after.get('dp')!.containerId).toBe('dz');
   });
+
+  for (const gridSnap of [false, true]) {
+    test(`dropping a discard pile on a deck merges only the pile and the zone snaps back${gridSnap ? ' (grid snap on)' : ''}`, async ({
+      page,
+    }) => {
+      await seed(page, [
+        ...DISCARD_SCENE.filter((s) => !['a', 'o', 'h'].includes(s.id)),
+        // On a grid point: grid snap moves the dropped pile to the nearest one
+        stackSeed('d', { x: -100, y: 0 }, '000006', {
+          _cards: [{ code: 'd-1' }, { code: 'd-2' }],
+        }),
+      ]);
+      if (gridSnap) {
+        await page.keyboard.press('g');
+      }
+
+      await drag(page, { x: 60, y: -35 }, { x: -115, y: -35 });
+
+      await expect
+        .poll(async () => (await snapshot(page)).has('p'))
+        .toBe(false);
+      const after = await snapshot(page);
+      expect(after.get('d')!.cards).toHaveLength(4);
+      expect(after.get('z')!.pos).toEqual({ x: 75, y: 0 });
+      expect(after.get('t')!.pos).toEqual({ x: 80, y: 10 });
+
+      // The renderer put z back too: its label point selects it again
+      await page.evaluate(async () => {
+        const g = globalThis as unknown as PageGlobals;
+        g.__ctTest!.click({ x: 75, y: -66 });
+        await g.__TEST_BOARD__!.waitForSelectionSettled();
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (globalThis as unknown as PageGlobals)
+                .__TEST_STORE__!.getAllObjects()
+                .get('z')?._selectedBy ?? null,
+          ),
+        )
+        .not.toBeNull();
+    });
+  }
 });

@@ -536,6 +536,58 @@ describe('DragManager', () => {
       );
       expect(new Set(dragged)).toEqual(new Set(['p', 'o', 'z', 't']));
     });
+
+    describe('pile-carried ids', () => {
+      it('are the zone and what it carried, not the pile itself', () => {
+        dragPile({
+          z: discardZone,
+          p: pile,
+          t: { x: 5, y: 10, kind: ObjectKind.Token },
+          o: { x: 200, y: 0 },
+        });
+        expect(new Set(drag.getPileCarriedIds())).toEqual(new Set(['z', 't']));
+      });
+
+      it('are empty for a 1-card pile', () => {
+        dragPile({
+          z: discardZone,
+          p: { ...pile, cardCount: 1 },
+          t: { x: 5, y: 10, kind: ObjectKind.Token },
+        });
+        expect(drag.getPileCarriedIds().size).toBe(0);
+      });
+
+      it('are empty when the zone itself is dragged', () => {
+        const sm = makeSceneManager({
+          z: discardZone,
+          p: pile,
+          t: { x: 5, y: 10, kind: ObjectKind.Token },
+        });
+        drag.prepareObjectDrag('z', 0, 0);
+        drag.startObjectDrag(sm, makeSelectionManager([]));
+        expect(drag.getPileCarriedIds().size).toBe(0);
+      });
+
+      it('revertPileCarried restores them and leaves only the pile in the drag', () => {
+        const sm = makeSceneManager({
+          z: discardZone,
+          p: pile,
+          t: { x: 5, y: 10, kind: ObjectKind.Token },
+        });
+        drag.prepareObjectDrag('p', 0, 0);
+        drag.startObjectDrag(sm, makeSelectionManager([]));
+        drag.updateDragPositions(100, 50, sm, new Map());
+        expect(sm.getObject('z')?._pos).toMatchObject({ x: 100, y: 50 });
+
+        drag.revertPileCarried(sm, new Map());
+
+        expect(sm.getObject('z')?._pos).toMatchObject({ x: 0, y: 0 });
+        expect(sm.getObject('t')?._pos).toMatchObject({ x: 5, y: 10 });
+        expect(sm.getObject('p')?._pos).toMatchObject({ x: 100, y: 50 });
+        expect(drag.getDraggedObjectIds()).toEqual(['p']);
+        expect(drag.getPileCarriedIds().size).toBe(0);
+      });
+    });
   });
 });
 

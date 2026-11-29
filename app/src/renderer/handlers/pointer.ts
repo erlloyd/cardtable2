@@ -1143,7 +1143,7 @@ function clearDragState(
       context.gridSnap.clearGhosts();
 
       // Get dragged object IDs before ending drag
-      const draggedIds = context.drag.getDraggedObjectIds();
+      const allDraggedIds = context.drag.getDraggedObjectIds();
 
       // Detect drop zone at final drop position
       const worldPos = context.coordConverter.screenToWorld(
@@ -1152,6 +1152,15 @@ function clearDragState(
         context.worldContainer,
       );
       const dropZone = detectDropZone(context, worldPos.x, worldPos.y, event);
+
+      // A pile that merges leaves its pulled zone (and contents) where they were
+      if (dropZone) {
+        context.drag.revertPileCarried(
+          context.sceneManager,
+          context.visual.getAllVisuals(),
+        );
+      }
+      const draggedIds = context.drag.getDraggedObjectIds();
 
       // Clear both target feedbacks
       context.visual.updateStackTargetFeedback(
@@ -1171,7 +1180,7 @@ function clearDragState(
       const positionUpdates = context.drag.endObjectDrag(context.sceneManager);
 
       // Clear drag visual feedback for all dragged objects
-      for (const objectId of draggedIds) {
+      for (const objectId of allDraggedIds) {
         const isSelected = context.selection.isSelected(objectId);
         context.visual.updateDragFeedback(
           objectId,
@@ -1364,8 +1373,12 @@ function detectDropZone(
   const testX = primaryObj ? primaryObj._pos.x : worldX;
   const testY = primaryObj ? primaryObj._pos.y : worldY;
 
-  // Check if all dragged objects are stacks with canStack capability
+  // Check if all dragged objects are stacks with canStack capability.
+  // Objects that only came along because a pile pulled its zone are not part
+  // of the merge (they snap back on drop).
+  const pileCarried = context.drag.getPileCarriedIds();
   for (const id of draggedIds) {
+    if (pileCarried.has(id)) continue;
     const obj = context.sceneManager.getObject(id);
     if (!obj) continue;
 

@@ -1,26 +1,10 @@
-import type { StackObject, TableObject } from '@cardtable2/shared';
+import type { StackObject } from '@cardtable2/shared';
 import { ObjectKind, DRAG_SENTINEL_KEY } from '@cardtable2/shared';
 import type { Container } from 'pixi.js';
 import type { SceneManager } from '../SceneManager';
 import type { SelectionManager } from './SelectionManager';
-import { getZoneWidth, getZoneHeight } from '../objects/zone/utils';
-
-/** A zone's body box (no label band), edges inclusive. */
-function getZoneBox(zone: TableObject): {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-} {
-  const halfW = getZoneWidth(zone) / 2;
-  const halfH = getZoneHeight(zone) / 2;
-  return {
-    left: zone._pos.x - halfW,
-    right: zone._pos.x + halfW,
-    top: zone._pos.y - halfH,
-    bottom: zone._pos.y + halfH,
-  };
-}
+import { sendToBack, placeBySortKey } from '../drawOrder';
+import { isDiscardZone, getZoneBox } from '../objects/zone/utils';
 
 /**
  * Drag state for multi-object dragging.
@@ -55,6 +39,9 @@ export class DragManager {
   private unstackTimeoutId: NodeJS.Timeout | null = null; // Timeout for unstack operations
   // Pre-drag x/y of objects dropped at a new position, until the store shows another position
   private dropHolds = new Map<string, { x: number; y: number }>();
+  // Ids that joined the drag only because a discard pile pulled its zone, with
+  // the sort key they had before the drag (restored if the drop merges the pile)
+  private pileCarried = new Map<string, string>();
 
   /**
    * Check if currently dragging an object.
@@ -87,6 +74,81 @@ export class DragManager {
   getDraggedObjectIds(): string[] {
     if (!this.dragState) return [];
     return Array.from(this.dragState.draggedObjectsStartPositions.keys());
+  }
+
+  /**
+   * Ids dragged only because a 2+ card discard pile pulled its zone (the zone,
+   * what rests in it, and cards attached to those). Empty otherwise.
+   */
+  getPileCarriedIds(): ReadonlySet<string> {
+    return new Set(this.pileCarried.keys());
+  }
+
+  /**
+   * Put every pile-carried object back at its drag-start position, sort key and
+   * visual, and take it out of the drag. Used when the pile merges into a stack
+   * on drop: only the pile goes, the zone and its contents stay where they were.
+   */
+  revertPileCarried(
+    sceneManager: SceneManager,
+    objectVisuals: Map<string, Container>,
+  ): void {
+    if (!this.dragState) return;
+    const reverted: string[] = [];
+    for (const [id, sortKey] of this.pileCarried) {
+      const startPos = this.dragState.draggedObjectsStartPositions.get(id);
+      const obj = sceneManager.getObject(id);
+      if (!startPos || !obj) continue;
+      obj._pos.x = startPos.x;
+      obj._pos.y = startPos.y;
+      obj._sortKey = sortKey;
+      const visual = objectVisuals.get(id);
+      if (visual) {
+        visual.x = startPos.x;
+        visual.y = startPos.y;
+      }
+      sceneManager.updateObject(id, obj);
+      this.dragState.draggedObjectsStartPositions.delete(id);
+      reverted.push(id);
+    }
+    this.pileCarried.clear();
+    this.restoreDrawOrder(reverted, sceneManager, objectVisuals);
+  }
+
+  /**
+   * Drag start raised the reverted visuals to the top of the container and no
+   * store write follows to undo it, so put them back: zones at the back, the
+   * rest above the highest sibling with a lower sort key.
+   */
+  private restoreDrawOrder(
+    ids: string[],
+    sceneManager: SceneManager,
+    objectVisuals: Map<string, Container>,
+  ): void {
+    const dragged = this.dragState?.draggedObjectsStartPositions;
+    const keyByVisual = new Map<Container, string>();
+    for (const [id, visual] of objectVisuals) {
+      const obj = sceneManager.getObject(id);
+      if (!obj || obj._kind === ObjectKind.Zone || dragged?.has(id)) continue;
+      keyByVisual.set(visual, obj._sortKey);
+    }
+    const sortKeyOf = (sibling: Container) => keyByVisual.get(sibling) ?? null;
+
+    const revertedObjs = ids.flatMap((id) => {
+      const obj = sceneManager.getObject(id);
+      const visual = objectVisuals.get(id);
+      return obj && visual ? [{ obj, visual }] : [];
+    });
+    for (const { obj, visual } of revertedObjs) {
+      if (obj._kind === ObjectKind.Zone) sendToBack(visual);
+    }
+    revertedObjs
+      .filter(({ obj }) => obj._kind !== ObjectKind.Zone)
+      .sort((a, b) => (a.obj._sortKey < b.obj._sortKey ? -1 : 1))
+      .forEach(({ obj, visual }) => {
+        placeBySortKey(visual, obj._sortKey, sortKeyOf);
+        keyByVisual.set(visual, obj._sortKey);
+      });
   }
 
   /**
@@ -229,6 +291,26 @@ export class DragManager {
       }
     }
 
+    // A discard pile of 2+ cards pulls its zone along (a lone card drags out
+    // alone). The zone expansion below then carries everything else resting in it.
+    const actorId = selectionManager.getActorId();
+    this.pileCarried.clear();
+    const beforePilePull = new Set(objectsToDrag);
+    let pilePulledZone = false;
+    for (const id of [...objectsToDrag]) {
+      const pile = sceneManager.getObject(id);
+      if (pile?._kind !== ObjectKind.Stack || !pile._containerId) continue;
+      if (pile._locked) continue;
+      if ((pile as StackObject)._cards.length < 2) continue;
+      const zone = sceneManager.getObject(pile._containerId);
+      if (zone?._kind !== ObjectKind.Zone || !isDiscardZone(zone)) continue;
+      // A locked zone stays put; the pile then drags out alone.
+      if (zone._locked) continue;
+      if (zone._selectedBy && zone._selectedBy !== actorId) continue;
+      objectsToDrag.add(pile._containerId);
+      pilePulledZone = true;
+    }
+
     // Dragging a zone carries what rests in it (and zones nested in it).
     // Attached children are skipped here: they arrive via the expansion below.
     // A locked zone carries nothing.
@@ -236,7 +318,6 @@ export class DragManager {
       const obj = sceneManager.getObject(id);
       return obj?._kind === ObjectKind.Zone && !obj._locked;
     });
-    const actorId = selectionManager.getActorId();
     for (let i = 0; i < zoneWorklist.length; i++) {
       const zone = sceneManager.getObject(zoneWorklist[i]);
       if (!zone) continue;
@@ -309,6 +390,21 @@ export class DragManager {
     }
     for (const id of attachedToInclude) {
       objectsToDrag.add(id);
+    }
+
+    if (pilePulledZone) {
+      const carried = new Set(
+        [...objectsToDrag].filter((id) => !beforePilePull.has(id)),
+      );
+      for (const id of attachedToInclude) {
+        const parentId = (sceneManager.getObject(id) as StackObject | undefined)
+          ?._attachedToId;
+        if (parentId && carried.has(parentId)) carried.add(id);
+      }
+      for (const id of carried) {
+        const obj = sceneManager.getObject(id);
+        if (obj) this.pileCarried.set(id, obj._sortKey);
+      }
     }
 
     // Save initial positions of all objects to drag
@@ -456,6 +552,7 @@ export class DragManager {
     this.isObjectDragging = false;
     this.isUnstackDrag = false;
     this.dragState = null;
+    this.pileCarried.clear();
 
     return positionUpdates;
   }
@@ -526,5 +623,6 @@ export class DragManager {
     this.isPhantomDragging = false;
     this.dragState = null;
     this.isUnstackDrag = false;
+    this.pileCarried.clear();
   }
 }

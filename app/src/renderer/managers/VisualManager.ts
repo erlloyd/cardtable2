@@ -275,11 +275,12 @@ export class VisualManager {
     };
     const badge = new Graphics();
     badge.label = 'lock-badge';
-    // Shackle: light outline under a dark core
+    // Shackle: light core inside a dark outline, so both legs stay visible
+    // on light and dark backgrounds (the stack handle behind it is dark)
     shackle(badge);
-    badge.stroke({ color: LOCK_BADGE_STROKE, width: 3 });
+    badge.stroke({ color: LOCK_BADGE_FILL, width: 4 });
     shackle(badge);
-    badge.stroke({ color: LOCK_BADGE_FILL, width: 1.5 });
+    badge.stroke({ color: LOCK_BADGE_STROKE, width: 2 });
     // Body
     badge
       .roundRect(

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DragManager } from './DragManager';
 import { GestureRecognizer } from './GestureRecognizer';
+import { Container } from 'pixi.js';
 import { ObjectKind } from '@cardtable2/shared';
 import type { PointerEventData } from '@cardtable2/shared';
 import type { SceneManager } from '../SceneManager';
@@ -586,6 +587,33 @@ describe('DragManager', () => {
         expect(sm.getObject('p')?._pos).toMatchObject({ x: 100, y: 50 });
         expect(drag.getDraggedObjectIds()).toEqual(['p']);
         expect(drag.getPileCarriedIds().size).toBe(0);
+      });
+
+      it('revertPileCarried restores draw order relative to a loose overlapping card', () => {
+        const sm = makeSceneManager({
+          z: { ...discardZone, sortKey: '1' },
+          t: { x: 5, y: 10, kind: ObjectKind.Token, sortKey: '2' },
+          l: { x: 60, y: 0, sortKey: '5' },
+          p: { ...pile, sortKey: '3' },
+        });
+        const world = new Container();
+        const visuals = new Map(
+          ['z', 't', 'l', 'p'].map((id) => [id, new Container()]),
+        );
+        // Drag start raised pile, zone and token above the loose card
+        for (const id of ['l', 'z', 't', 'p']) {
+          world.addChild(visuals.get(id) as Container);
+        }
+        drag.prepareObjectDrag('p', 0, 0);
+        drag.startObjectDrag(sm, makeSelectionManager([]));
+        drag.updateDragPositions(100, 50, sm, new Map());
+
+        drag.revertPileCarried(sm, visuals);
+
+        const order = world.children.map(
+          (c) => [...visuals].find(([, v]) => v === c)?.[0],
+        );
+        expect(order).toEqual(['z', 't', 'l', 'p']);
       });
     });
   });

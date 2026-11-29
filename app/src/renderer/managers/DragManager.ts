@@ -1,30 +1,10 @@
-import type { StackObject, TableObject } from '@cardtable2/shared';
+import type { StackObject } from '@cardtable2/shared';
 import { ObjectKind, DRAG_SENTINEL_KEY } from '@cardtable2/shared';
 import type { Container } from 'pixi.js';
 import type { SceneManager } from '../SceneManager';
 import type { SelectionManager } from './SelectionManager';
-import {
-  getZoneWidth,
-  getZoneHeight,
-  isDiscardZone,
-} from '../objects/zone/utils';
-
-/** A zone's body box (no label band), edges inclusive. */
-function getZoneBox(zone: TableObject): {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-} {
-  const halfW = getZoneWidth(zone) / 2;
-  const halfH = getZoneHeight(zone) / 2;
-  return {
-    left: zone._pos.x - halfW,
-    right: zone._pos.x + halfW,
-    top: zone._pos.y - halfH,
-    bottom: zone._pos.y + halfH,
-  };
-}
+import { sendToBack, placeBySortKey } from '../drawOrder';
+import { isDiscardZone, getZoneBox } from '../objects/zone/utils';
 
 /**
  * Drag state for multi-object dragging.
@@ -114,6 +94,7 @@ export class DragManager {
     objectVisuals: Map<string, Container>,
   ): void {
     if (!this.dragState) return;
+    const reverted: string[] = [];
     for (const [id, sortKey] of this.pileCarried) {
       const startPos = this.dragState.draggedObjectsStartPositions.get(id);
       const obj = sceneManager.getObject(id);
@@ -128,8 +109,46 @@ export class DragManager {
       }
       sceneManager.updateObject(id, obj);
       this.dragState.draggedObjectsStartPositions.delete(id);
+      reverted.push(id);
     }
     this.pileCarried.clear();
+    this.restoreDrawOrder(reverted, sceneManager, objectVisuals);
+  }
+
+  /**
+   * Drag start raised the reverted visuals to the top of the container and no
+   * store write follows to undo it, so put them back: zones at the back, the
+   * rest above the highest sibling with a lower sort key.
+   */
+  private restoreDrawOrder(
+    ids: string[],
+    sceneManager: SceneManager,
+    objectVisuals: Map<string, Container>,
+  ): void {
+    const dragged = this.dragState?.draggedObjectsStartPositions;
+    const keyByVisual = new Map<Container, string>();
+    for (const [id, visual] of objectVisuals) {
+      const obj = sceneManager.getObject(id);
+      if (!obj || obj._kind === ObjectKind.Zone || dragged?.has(id)) continue;
+      keyByVisual.set(visual, obj._sortKey);
+    }
+    const sortKeyOf = (sibling: Container) => keyByVisual.get(sibling) ?? null;
+
+    const revertedObjs = ids.flatMap((id) => {
+      const obj = sceneManager.getObject(id);
+      const visual = objectVisuals.get(id);
+      return obj && visual ? [{ obj, visual }] : [];
+    });
+    for (const { obj, visual } of revertedObjs) {
+      if (obj._kind === ObjectKind.Zone) sendToBack(visual);
+    }
+    revertedObjs
+      .filter(({ obj }) => obj._kind !== ObjectKind.Zone)
+      .sort((a, b) => (a.obj._sortKey < b.obj._sortKey ? -1 : 1))
+      .forEach(({ obj, visual }) => {
+        placeBySortKey(visual, obj._sortKey, sortKeyOf);
+        keyByVisual.set(visual, obj._sortKey);
+      });
   }
 
   /**

@@ -13,7 +13,7 @@ import {
   type TableObject,
 } from '@cardtable2/shared';
 import type { RendererContext } from '../RendererContext';
-import { computeDragSnap } from '../dragSnap';
+import { computeDragSnap, computeGhostSnap } from '../dragSnap';
 import { getBehaviors } from '../objects';
 import {
   STACK_WIDTH,
@@ -485,8 +485,8 @@ export function handlePointerMove(
         if (context.gridSnapEnabled) {
           const draggedIds = context.drag.getDraggedObjectIds();
 
-          // Rigid groups snap as one; ghosts match where the drop lands
-          const snappedPositions = computeDragSnap(
+          // Ghosts match where the drop lands; attached cards get none
+          const snappedPositions = computeGhostSnap(
             draggedIds,
             context.sceneManager,
           );

@@ -636,7 +636,7 @@ test.describe('Grid snap moves rigid groups (ct-623.9.1)', () => {
     expect(after.t).toMatchObject({ x: 105, y: -190 });
   });
 
-  test('attached card ghost is not drawn in its own grid cell', async ({
+  test('a card with attachments shows a ghost for the main card only', async ({
     page,
   }) => {
     await seedObjects(page, [
@@ -672,10 +672,11 @@ test.describe('Grid snap moves rigid groups (ct-623.9.1)', () => {
       });
     };
 
-    // a's ghost would cover world x -32..32, y -144..-56 (one cell below the parent ghost)
-    // Probe the bottom-left corner of that cell, outside the dragged cards' glow
-    const belowBefore = await clipAt({ x: -28, y: -59 });
-    const parentGhostBefore = await clipAt({ x: -20, y: -230 });
+    // The parent's ghost covers y -244..-156; a's ghost (fanned 22 below it)
+    // would show only at y -156..-134. Probe its bottom-right corner; the cards
+    // are dragged up-left of the ghost so their glow stays clear of it.
+    const belowBefore = await clipAt({ x: 28, y: -140 });
+    const parentGhostBefore = await clipAt({ x: 28, y: -200 });
 
     await page.evaluate(async () => {
       const g = globalThis as unknown as SnapPageGlobals;
@@ -683,18 +684,18 @@ test.describe('Grid snap moves rigid groups (ct-623.9.1)', () => {
       g.__ctTest!.pointerDown({ x: 0, y: -38 });
       await tick();
       for (let i = 1; i <= 10; i++) {
-        g.__ctTest!.pointerMove({ x: 3 * i, y: -38 - 17 * i });
+        g.__ctTest!.pointerMove({ x: -4.9 * i, y: -38 - 24.9 * i });
         await tick();
       }
       await g.__TEST_BOARD__!.waitForRenderer();
     });
 
-    const belowMid = await clipAt({ x: -28, y: -59 });
-    const parentGhostMid = await clipAt({ x: -20, y: -230 });
+    const belowMid = await clipAt({ x: 28, y: -140 });
+    const parentGhostMid = await clipAt({ x: 28, y: -200 });
 
     await page.evaluate(async () => {
       const g = globalThis as unknown as SnapPageGlobals;
-      g.__ctTest!.pointerUp({ x: 30, y: -208 });
+      g.__ctTest!.pointerUp({ x: -49, y: -287 });
       await g.__TEST_BOARD__!.waitForRenderer();
     });
 

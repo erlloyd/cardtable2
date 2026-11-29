@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { TableObject } from '@cardtable2/shared';
 import { ObjectKind } from '@cardtable2/shared';
 import { SceneManager } from './SceneManager';
-import { computeDragSnap } from './dragSnap';
+import { computeDragSnap, computeGhostSnap } from './dragSnap';
 
 function obj(
   kind: ObjectKind,
@@ -104,6 +104,19 @@ describe('computeDragSnap', () => {
 
     expect(posOf(snapped, 'p')).toEqual({ x: 0, y: -200 });
     expect(posOf(snapped, 'a')).toEqual({ x: 0, y: -178 });
+  });
+
+  it('draws no ghost for an attached card whose parent is dragged', () => {
+    const sm = scene([
+      ['p', obj(ObjectKind.Stack, 30, -208, { _attachedCardIds: ['a'] })],
+      ['a', obj(ObjectKind.Stack, 30, -186, { _attachedToId: 'p' })],
+      ['s', obj(ObjectKind.Stack, 300, 10)],
+    ]);
+
+    const ghosts = computeGhostSnap(['p', 'a', 's'], sm);
+
+    expect([...ghosts.keys()].sort()).toEqual(['p', 's']);
+    expect(posOf(ghosts, 'p')).toEqual({ x: 0, y: -200 });
   });
 
   it('still gives unrelated stacks distinct grid points', () => {

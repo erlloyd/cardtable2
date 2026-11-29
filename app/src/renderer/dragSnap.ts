@@ -101,3 +101,22 @@ export function computeDragSnap(
   }
   return result;
 }
+
+/**
+ * Snapped positions to draw ghosts for: the drop positions minus any dragged
+ * stack attached to a dragged parent (it fans under the parent's ghost).
+ */
+export function computeGhostSnap(
+  draggedIds: string[],
+  sceneManager: SceneManager,
+): Map<string, Pos> {
+  const dragged = new Set(draggedIds);
+  const ghosts = computeDragSnap(draggedIds, sceneManager);
+  for (const id of dragged) {
+    const obj = sceneManager.getObject(id);
+    if (obj?._kind !== ObjectKind.Stack) continue;
+    const parentId = (obj as StackObject)._attachedToId;
+    if (parentId && dragged.has(parentId)) ghosts.delete(id);
+  }
+  return ghosts;
+}

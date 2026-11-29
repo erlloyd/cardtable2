@@ -23,6 +23,7 @@ interface StoreObject {
   _kind: string;
   _pos: { x: number; y: number; r: number };
   _locked: boolean;
+  _selectedBy: string | null;
 }
 
 interface PageTestStore {
@@ -36,7 +37,8 @@ interface PageTestBoard {
 }
 
 interface PageCtTest {
-  click: (pt: Point) => void;
+  worldToViewport: (pt: Point) => Point;
+  click: (pt: Point, opts?: { modifiers?: { shiftKey?: boolean } }) => void;
   drag: (from: Point, to: Point, opts?: { steps?: number }) => Promise<void>;
 }
 
@@ -282,5 +284,160 @@ test.describe('Object lock blocks dragging (ct-623.7)', () => {
       x: 0,
       y: -300,
     });
+  });
+});
+
+const M1: Point = { x: -200, y: 300 };
+const M2: Point = { x: 0, y: 300 };
+const M3: Point = { x: 200, y: 300 };
+const MIXED_IDS = ['m1', 'm2', 'm3'];
+
+// Select mode: a drag over empty space rectangle-selects everything it covers.
+async function marqueeSelectAll(page: Page): Promise<void> {
+  await drag(page, { x: -300, y: 240 }, { x: 300, y: 360 });
+  await expect
+    .poll(async () => {
+      const g = await page.evaluate(() => {
+        const store = (globalThis as unknown as PageGlobals).__TEST_STORE__!;
+        return Array.from(store.getAllObjects().values()).filter(
+          (o) => o._selectedBy !== null,
+        ).length;
+      });
+      return g;
+    })
+    .toBe(3);
+}
+
+const lockItem = (page: Page) =>
+  page.getByRole('menuitem', { name: /Lock Object/ });
+const unlockItem = (page: Page) =>
+  page.getByRole('menuitem', { name: /Unlock Object/ });
+
+async function openMenuAt(page: Page, pt: Point): Promise<void> {
+  const pos = await page.evaluate(
+    (p) => (globalThis as unknown as PageGlobals).__ctTest!.worldToViewport(p),
+    pt,
+  );
+  await expect(async () => {
+    await page.mouse.click(pos.x, pos.y, { button: 'right' });
+    await expect(page.locator('.context-menu').first()).toBeVisible({
+      timeout: 1500,
+    });
+  }).toPass({ timeout: 10000 });
+}
+
+async function expectAllLocked(page: Page, locked: boolean): Promise<void> {
+  for (const id of MIXED_IDS) await expectLocked(page, id, locked);
+}
+
+test.describe('Lock on a mixed selection (ct-623.10)', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    const tableId = `object-lock-mixed-${testInfo.testId.replace(/[^a-z0-9]/gi, '-')}`;
+    await page.goto(`/dev/table/${tableId}`);
+    await waitForReady(page);
+    await seed(page, [
+      stackSeed('m1', M1, '000001'),
+      stackSeed('m2', M2, '000002'),
+      stackSeed('m3', M3, '000003'),
+    ]);
+    // Lock only m1, then select all three.
+    await clickAt(page, M1);
+    await page.keyboard.press('l');
+    await expectLocked(page, 'm1', true);
+    await page.click('[data-testid="interaction-mode-toggle"]');
+    await marqueeSelectAll(page);
+  });
+
+  test('L locks the whole mixed selection', async ({ page }) => {
+    await page.keyboard.press('l');
+    await expectAllLocked(page, true);
+  });
+
+  test('Shift+L unlocks the whole mixed selection', async ({ page }) => {
+    await page.keyboard.press('Shift+L');
+    await expectAllLocked(page, false);
+  });
+});
+
+async function selectedCount(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const store = (globalThis as unknown as PageGlobals).__TEST_STORE__!;
+    return Array.from(store.getAllObjects().values()).filter(
+      (o) => o._selectedBy !== null,
+    ).length;
+  });
+}
+
+// The context menu only exists on the real /table route (not /dev/table).
+test.describe('Lock context menu on a mixed selection (ct-623.10)', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    await page.goto(
+      `/table/object-lock-menu-${testInfo.testId.replace(/[^a-z0-9]/gi, '-')}`,
+    );
+    const canvas = page.getByTestId('board-canvas');
+    await expect(canvas).toHaveAttribute('data-canvas-initialized', 'true', {
+      timeout: 10000,
+    });
+    await page.waitForFunction(
+      () => Boolean((globalThis as unknown as PageGlobals).__ctTest),
+      { timeout: 10000 },
+    );
+    await seed(page, [
+      stackSeed('m1', M1, '000001'),
+      stackSeed('m2', M2, '000002'),
+      stackSeed('m3', M3, '000003'),
+    ]);
+  });
+
+  async function selectAllThree(page: Page): Promise<void> {
+    await page.evaluate((p) => {
+      (globalThis as unknown as PageGlobals).__ctTest!.click(p);
+    }, M1);
+    await expect.poll(() => selectedCount(page)).toBe(1);
+    await page.keyboard.down('Meta');
+    for (const pt of [M2, M3]) {
+      const pos = await page.evaluate(
+        (p) =>
+          (globalThis as unknown as PageGlobals).__ctTest!.worldToViewport(p),
+        pt,
+      );
+      await page.mouse.click(pos.x, pos.y);
+    }
+    await page.keyboard.up('Meta');
+    await expect.poll(() => selectedCount(page)).toBe(3);
+  }
+
+  test('offers both Lock and Unlock, and each applies to all', async ({
+    page,
+  }) => {
+    await page.evaluate((p) => {
+      (globalThis as unknown as PageGlobals).__ctTest!.click(p);
+    }, M1);
+    await expect.poll(() => selectedCount(page)).toBe(1);
+    await page.keyboard.press('l');
+    await expectLocked(page, 'm1', true);
+
+    await selectAllThree(page);
+    await openMenuAt(page, M2);
+    await expect(lockItem(page)).toBeVisible();
+    await expect(unlockItem(page)).toBeVisible();
+    await lockItem(page).click();
+    await expectAllLocked(page, true);
+  });
+
+  test('Unlock in the menu unlocks the whole mixed selection', async ({
+    page,
+  }) => {
+    await page.evaluate((p) => {
+      (globalThis as unknown as PageGlobals).__ctTest!.click(p);
+    }, M1);
+    await expect.poll(() => selectedCount(page)).toBe(1);
+    await page.keyboard.press('l');
+    await expectLocked(page, 'm1', true);
+
+    await selectAllThree(page);
+    await openMenuAt(page, M2);
+    await unlockItem(page).click();
+    await expectAllLocked(page, false);
   });
 });

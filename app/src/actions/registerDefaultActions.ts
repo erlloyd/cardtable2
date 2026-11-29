@@ -421,7 +421,7 @@ export function registerDefaultActions(): () => void {
     shortcut: 'L',
     category: CARD_ACTIONS,
     description: 'Lock selected objects so they cannot be dragged',
-    isAvailable: (ctx) => ctx.selection.count > 0 && ctx.selection.allUnlocked,
+    isAvailable: (ctx) => ctx.selection.count > 0 && !ctx.selection.allLocked,
     execute: (ctx) => {
       setObjectsLocked(ctx.store, ctx.selection.ids, true);
     },
@@ -435,7 +435,7 @@ export function registerDefaultActions(): () => void {
     shortcut: 'Shift+L',
     category: CARD_ACTIONS,
     description: 'Unlock selected objects so they can be dragged again',
-    isAvailable: (ctx) => ctx.selection.count > 0 && ctx.selection.allLocked,
+    isAvailable: (ctx) => ctx.selection.count > 0 && !ctx.selection.allUnlocked,
     execute: (ctx) => {
       setObjectsLocked(ctx.store, ctx.selection.ids, false);
     },

@@ -883,6 +883,25 @@ describe('lock-object / unlock-object actions', () => {
     expect(action('unlock-object').isAvailable(ctxFor([id]))).toBe(true);
   });
 
+  it('a mixed selection offers both; L locks all, Shift+L unlocks all', () => {
+    const ids = [stack(), stack(), stack()];
+    void action('lock-object').execute(ctxFor([ids[0]]));
+    const mixed = ctxFor(ids);
+    expect(action('lock-object').isAvailable(mixed)).toBe(true);
+    expect(action('unlock-object').isAvailable(mixed)).toBe(true);
+
+    void action('lock-object').execute(mixed);
+    for (const id of ids) {
+      expect(store.getObjectYMap(id)!.get('_locked')).toBe(true);
+    }
+
+    void action('unlock-object').execute(ctxFor([ids[1]]));
+    void action('unlock-object').execute(ctxFor(ids));
+    for (const id of ids) {
+      expect(store.getObjectYMap(id)!.get('_locked')).toBe(false);
+    }
+  });
+
   it('neither is available with an empty selection', () => {
     expect(action('lock-object').isAvailable(ctxFor([]))).toBe(false);
     expect(action('unlock-object').isAvailable(ctxFor([]))).toBe(false);

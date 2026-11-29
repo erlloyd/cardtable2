@@ -3,9 +3,11 @@ import {
   Application,
   CanvasTextMetrics,
   Container,
+  RoundedRectangle,
   Text,
   TextStyle,
 } from 'pixi.js';
+import type { Graphics } from 'pixi.js';
 import { ObjectKind } from '@cardtable2/shared';
 import type { TableObject } from '@cardtable2/shared';
 import { getBehaviors } from '../objects';
@@ -152,13 +154,24 @@ describe('VisualManager - lock badge', () => {
     expect((b.minY + b.maxY) / 2).toBeCloseTo(labelCy, 0);
   });
 
-  it('draws a square padlock footprint on cards and zones', () => {
+  it('draws a square padlock body with the arch on top (taller than wide)', () => {
     for (const kind of [ObjectKind.Stack, ObjectKind.Zone]) {
       const visual = setup(`sq-${kind}`, kind, true);
-      const b = visual.children
-        .find((c) => c.label === 'lock-badge')!
-        .getLocalBounds();
-      expect(b.width).toBeCloseTo(b.height, 1);
+      const badge = visual.children.find(
+        (c) => c.label === 'lock-badge',
+      ) as Graphics;
+      const bodies = badge.context.instructions.flatMap((i) =>
+        i.action === 'fill' && 'path' in i.data
+          ? i.data.path.shapePath.shapePrimitives
+              .map((p) => p.shape)
+              .filter((s) => s instanceof RoundedRectangle)
+          : [],
+      );
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0].width).toBeGreaterThan(0);
+      expect(bodies[0].width).toBe(bodies[0].height);
+      const b = badge.getLocalBounds();
+      expect(b.height).toBeGreaterThan(b.width);
     }
   });
 

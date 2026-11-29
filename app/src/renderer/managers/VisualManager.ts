@@ -26,15 +26,21 @@ const KIND_LABEL_FONT_SIZE = 16;
 const KIND_LABEL_LETTER_SPACING = 1;
 
 // Padlock badge for locked objects (world units)
-// The stroked footprint is square: LOCK_BADGE_SIZE wide and tall.
-// Width: body + 0.5 body stroke each side. Height: 2 shackle-outline overhang
-// + shackle radius + leg + body + 0.5 body stroke.
-const LOCK_BADGE_SIZE = 12;
-const LOCK_BADGE_BODY_W = LOCK_BADGE_SIZE - 1;
-const LOCK_BADGE_BODY_H = 5.5;
+// The BODY is square (LOCK_BADGE_BODY_SIZE wide and tall); the shackle arch
+// sits centred on top, so the whole icon is taller than wide.
+// Width: body + 0.5 body stroke each side. Height: half the shackle-outline
+// overhang + shackle radius + leg + body + 0.5 body stroke.
+const LOCK_BADGE_BODY_SIZE = 9;
 const LOCK_BADGE_SHACKLE_R = 3;
 const LOCK_BADGE_SHACKLE_LEG = 1; // straight legs below the arch
 const LOCK_BADGE_SHACKLE_OUTLINE = 4;
+const LOCK_BADGE_W = LOCK_BADGE_BODY_SIZE + 1;
+const LOCK_BADGE_H =
+  LOCK_BADGE_SHACKLE_OUTLINE / 2 +
+  LOCK_BADGE_SHACKLE_R +
+  LOCK_BADGE_SHACKLE_LEG +
+  LOCK_BADGE_BODY_SIZE +
+  0.5;
 const LOCK_BADGE_INSET = 2;
 const LOCK_BADGE_HANDLE_GAP = 2;
 const LOCK_BADGE_LABEL_GAP = 4;
@@ -262,10 +268,10 @@ export class VisualManager {
         label.x +
         label.width * (1 - label.anchor.x) +
         LOCK_BADGE_LABEL_GAP +
-        LOCK_BADGE_SIZE / 2;
+        LOCK_BADGE_W / 2;
       cy = label.y + label.height * (0.5 - label.anchor.y);
     } else {
-      cx = bounds.maxX - obj._pos.x - LOCK_BADGE_SIZE / 2 - LOCK_BADGE_INSET;
+      cx = bounds.maxX - obj._pos.x - LOCK_BADGE_W / 2 - LOCK_BADGE_INSET;
       // A multi-card stack has the unstack handle flush in the top-right
       // corner; park the padlock just below it.
       const belowHandle =
@@ -275,14 +281,14 @@ export class VisualManager {
       cy =
         bounds.minY -
         obj._pos.y +
-        LOCK_BADGE_SIZE / 2 +
+        LOCK_BADGE_H / 2 +
         LOCK_BADGE_INSET +
         belowHandle;
     }
 
-    // Stroked bounds span cy ± SIZE/2; the shackle outline overhangs the arc
+    // Stroked bounds span cy ± H/2; the shackle outline overhangs the arc
     // top by half its width.
-    const top = cy - LOCK_BADGE_SIZE / 2 + LOCK_BADGE_SHACKLE_OUTLINE / 2;
+    const top = cy - LOCK_BADGE_H / 2 + LOCK_BADGE_SHACKLE_OUTLINE / 2;
     const arcCy = top + LOCK_BADGE_SHACKLE_R;
     const bodyTop = arcCy + LOCK_BADGE_SHACKLE_LEG;
     const shackle = (g: Graphics) => {
@@ -305,17 +311,17 @@ export class VisualManager {
     // Body
     badge
       .roundRect(
-        cx - LOCK_BADGE_BODY_W / 2,
+        cx - LOCK_BADGE_BODY_SIZE / 2,
         bodyTop,
-        LOCK_BADGE_BODY_W,
-        LOCK_BADGE_BODY_H,
+        LOCK_BADGE_BODY_SIZE,
+        LOCK_BADGE_BODY_SIZE,
         1.5,
       )
       .fill({ color: LOCK_BADGE_FILL })
       .stroke({ color: LOCK_BADGE_STROKE, width: 1 });
     // Keyhole
     badge
-      .circle(cx, bodyTop + LOCK_BADGE_BODY_H / 2, 1.2)
+      .circle(cx, bodyTop + LOCK_BADGE_BODY_SIZE / 2, 1.4)
       .fill({ color: LOCK_BADGE_STROKE });
     return badge;
   }

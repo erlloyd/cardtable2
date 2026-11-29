@@ -21,7 +21,13 @@ const KIND_LABEL_FONT_SIZE = 16;
 const KIND_LABEL_LETTER_SPACING = 1;
 
 // Padlock badge for locked objects (world units)
-const LOCK_BADGE_SIZE = 14;
+const LOCK_BADGE_BODY_W = 9;
+const LOCK_BADGE_BODY_H = 12; // body is 0.75 as wide as tall
+const LOCK_BADGE_SHACKLE_R = 3;
+const LOCK_BADGE_SHACKLE_LEG = 2; // straight legs below the arch
+const LOCK_BADGE_W = LOCK_BADGE_BODY_W;
+const LOCK_BADGE_H =
+  LOCK_BADGE_SHACKLE_R + LOCK_BADGE_SHACKLE_LEG + LOCK_BADGE_BODY_H;
 const LOCK_BADGE_INSET = 2;
 const LOCK_BADGE_LABEL_GAP = 4;
 const LOCK_BADGE_FILL = 0x1f2937;
@@ -248,31 +254,47 @@ export class VisualManager {
         label.x +
         label.width * (1 - label.anchor.x) +
         LOCK_BADGE_LABEL_GAP +
-        LOCK_BADGE_SIZE / 2;
+        LOCK_BADGE_W / 2;
       cy = label.y + label.height * (0.5 - label.anchor.y);
     } else {
-      cx = bounds.maxX - obj._pos.x - LOCK_BADGE_SIZE / 2 - LOCK_BADGE_INSET;
-      cy = bounds.minY - obj._pos.y + LOCK_BADGE_SIZE / 2 + LOCK_BADGE_INSET;
+      cx = bounds.maxX - obj._pos.x - LOCK_BADGE_W / 2 - LOCK_BADGE_INSET;
+      cy = bounds.minY - obj._pos.y + LOCK_BADGE_H / 2 + LOCK_BADGE_INSET;
     }
 
-    const half = LOCK_BADGE_SIZE / 2;
-    const shackleRadius = half * 0.45;
-    // Centre the shackle+body glyph (not just the body) on cy
-    const bodyTop = cy - (half + 1 - shackleRadius) / 2;
+    // Glyph spans shackle top to body bottom, centred on cy. The outer
+    // shackle stroke (3) overhangs the top by 1.5 and the body stroke (1)
+    // the bottom by 0.5, so nudge down 0.5 to centre the stroked bounds.
+    const top = cy - LOCK_BADGE_H / 2 + 0.5;
+    const arcCy = top + LOCK_BADGE_SHACKLE_R;
+    const bodyTop = arcCy + LOCK_BADGE_SHACKLE_LEG;
+    const shackle = (g: Graphics) => {
+      g.moveTo(cx - LOCK_BADGE_SHACKLE_R, bodyTop)
+        .lineTo(cx - LOCK_BADGE_SHACKLE_R, arcCy)
+        .arc(cx, arcCy, LOCK_BADGE_SHACKLE_R, Math.PI, 0)
+        .lineTo(cx + LOCK_BADGE_SHACKLE_R, bodyTop);
+    };
     const badge = new Graphics();
     badge.label = 'lock-badge';
-    // Shackle
-    badge
-      .arc(cx, bodyTop, shackleRadius, Math.PI, 0)
-      .stroke({ color: LOCK_BADGE_STROKE, width: 2.5 });
-    badge
-      .arc(cx, bodyTop, shackleRadius, Math.PI, 0)
-      .stroke({ color: LOCK_BADGE_FILL, width: 1.5 });
+    // Shackle: light outline under a dark core
+    shackle(badge);
+    badge.stroke({ color: LOCK_BADGE_STROKE, width: 3 });
+    shackle(badge);
+    badge.stroke({ color: LOCK_BADGE_FILL, width: 1.5 });
     // Body
     badge
-      .roundRect(cx - half, bodyTop, LOCK_BADGE_SIZE, half + 1, 2)
+      .roundRect(
+        cx - LOCK_BADGE_W / 2,
+        bodyTop,
+        LOCK_BADGE_BODY_W,
+        LOCK_BADGE_BODY_H,
+        1.5,
+      )
       .fill({ color: LOCK_BADGE_FILL })
       .stroke({ color: LOCK_BADGE_STROKE, width: 1 });
+    // Keyhole
+    badge
+      .circle(cx, bodyTop + LOCK_BADGE_BODY_H / 2, 1.2)
+      .fill({ color: LOCK_BADGE_STROKE });
     return badge;
   }
 

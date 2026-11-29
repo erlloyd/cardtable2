@@ -6,7 +6,12 @@ import { getBehaviors } from '../objects';
 import type { CounterZoneState, RenderContext } from '../objects/types';
 import { createScaleStrokeWidth } from '../handlers/objects';
 import type { TextureLoader } from '../services/TextureLoader';
-import { STACK_WIDTH, STACK_HEIGHT } from '../objects/stack/constants';
+import {
+  STACK_WIDTH,
+  STACK_HEIGHT,
+  STACK_BADGE_SIZE,
+} from '../objects/stack/constants';
+import { getCardCount } from '../objects/stack/utils';
 import { getTokenSize } from '../objects/token/utils';
 import { getMatSize } from '../objects/mat/utils';
 import { getCounterDimensions } from '../objects/counter/utils';
@@ -21,14 +26,17 @@ const KIND_LABEL_FONT_SIZE = 16;
 const KIND_LABEL_LETTER_SPACING = 1;
 
 // Padlock badge for locked objects (world units)
-const LOCK_BADGE_BODY_W = 9;
-const LOCK_BADGE_BODY_H = 12; // body is 0.75 as wide as tall
+// The stroked footprint is square: LOCK_BADGE_SIZE wide and tall.
+// Width: body + 0.5 body stroke each side. Height: 2 shackle-outline overhang
+// + shackle radius + leg + body + 0.5 body stroke.
+const LOCK_BADGE_SIZE = 12;
+const LOCK_BADGE_BODY_W = LOCK_BADGE_SIZE - 1;
+const LOCK_BADGE_BODY_H = 5.5;
 const LOCK_BADGE_SHACKLE_R = 3;
-const LOCK_BADGE_SHACKLE_LEG = 2; // straight legs below the arch
-const LOCK_BADGE_W = LOCK_BADGE_BODY_W;
-const LOCK_BADGE_H =
-  LOCK_BADGE_SHACKLE_R + LOCK_BADGE_SHACKLE_LEG + LOCK_BADGE_BODY_H;
+const LOCK_BADGE_SHACKLE_LEG = 1; // straight legs below the arch
+const LOCK_BADGE_SHACKLE_OUTLINE = 4;
 const LOCK_BADGE_INSET = 2;
+const LOCK_BADGE_HANDLE_GAP = 2;
 const LOCK_BADGE_LABEL_GAP = 4;
 const LOCK_BADGE_FILL = 0x1f2937;
 const LOCK_BADGE_STROKE = 0xf9fafb;
@@ -254,17 +262,27 @@ export class VisualManager {
         label.x +
         label.width * (1 - label.anchor.x) +
         LOCK_BADGE_LABEL_GAP +
-        LOCK_BADGE_W / 2;
+        LOCK_BADGE_SIZE / 2;
       cy = label.y + label.height * (0.5 - label.anchor.y);
     } else {
-      cx = bounds.maxX - obj._pos.x - LOCK_BADGE_W / 2 - LOCK_BADGE_INSET;
-      cy = bounds.minY - obj._pos.y + LOCK_BADGE_H / 2 + LOCK_BADGE_INSET;
+      cx = bounds.maxX - obj._pos.x - LOCK_BADGE_SIZE / 2 - LOCK_BADGE_INSET;
+      // A multi-card stack has the unstack handle flush in the top-right
+      // corner; park the padlock just below it.
+      const belowHandle =
+        obj._kind === ObjectKind.Stack && getCardCount(obj) >= 2
+          ? STACK_BADGE_SIZE + LOCK_BADGE_HANDLE_GAP - LOCK_BADGE_INSET
+          : 0;
+      cy =
+        bounds.minY -
+        obj._pos.y +
+        LOCK_BADGE_SIZE / 2 +
+        LOCK_BADGE_INSET +
+        belowHandle;
     }
 
-    // Glyph spans shackle top to body bottom, centred on cy. The outer
-    // shackle stroke (3) overhangs the top by 1.5 and the body stroke (1)
-    // the bottom by 0.5, so nudge down 0.5 to centre the stroked bounds.
-    const top = cy - LOCK_BADGE_H / 2 + 0.5;
+    // Stroked bounds span cy ± SIZE/2; the shackle outline overhangs the arc
+    // top by half its width.
+    const top = cy - LOCK_BADGE_SIZE / 2 + LOCK_BADGE_SHACKLE_OUTLINE / 2;
     const arcCy = top + LOCK_BADGE_SHACKLE_R;
     const bodyTop = arcCy + LOCK_BADGE_SHACKLE_LEG;
     const shackle = (g: Graphics) => {
@@ -278,13 +296,16 @@ export class VisualManager {
     // Shackle: light core inside a dark outline, so both legs stay visible
     // on light and dark backgrounds (the stack handle behind it is dark)
     shackle(badge);
-    badge.stroke({ color: LOCK_BADGE_FILL, width: 4 });
+    badge.stroke({
+      color: LOCK_BADGE_FILL,
+      width: LOCK_BADGE_SHACKLE_OUTLINE,
+    });
     shackle(badge);
     badge.stroke({ color: LOCK_BADGE_STROKE, width: 2 });
     // Body
     badge
       .roundRect(
-        cx - LOCK_BADGE_W / 2,
+        cx - LOCK_BADGE_BODY_W / 2,
         bodyTop,
         LOCK_BADGE_BODY_W,
         LOCK_BADGE_BODY_H,

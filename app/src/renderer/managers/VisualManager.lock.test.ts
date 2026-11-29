@@ -13,6 +13,11 @@ import {
   ZONE_LABEL_GAP,
   ZONE_LABEL_HIT_HEIGHT,
 } from '../objects/zone/constants';
+import {
+  STACK_BADGE_SIZE,
+  STACK_HEIGHT,
+  STACK_WIDTH,
+} from '../objects/stack/constants';
 import { VisualManager } from './VisualManager';
 import type { SceneManager } from '../SceneManager';
 import { RenderMode } from '../IRendererAdapter';
@@ -145,6 +150,29 @@ describe('VisualManager - lock badge', () => {
     expect(b.minX).toBeGreaterThanOrEqual(l.maxX);
     const labelCy = (l.minY + l.maxY) / 2;
     expect((b.minY + b.maxY) / 2).toBeCloseTo(labelCy, 0);
+  });
+
+  it('draws a square padlock footprint on cards and zones', () => {
+    for (const kind of [ObjectKind.Stack, ObjectKind.Zone]) {
+      const visual = setup(`sq-${kind}`, kind, true);
+      const b = visual.children
+        .find((c) => c.label === 'lock-badge')!
+        .getLocalBounds();
+      expect(b.width).toBeCloseTo(b.height, 1);
+    }
+  });
+
+  it('puts the padlock below the unstack handle on a 2+ card stack', () => {
+    const obj = makeObject(ObjectKind.Stack, true);
+    (obj as unknown as { _cards: string[] })._cards = ['c1', 'c2'];
+    objects.set('s2', obj);
+    const visual = visualManager.createObjectVisual('s2', obj);
+    const b = visual.children
+      .find((c) => c.label === 'lock-badge')!
+      .getLocalBounds();
+    const handleBottom = -STACK_HEIGHT / 2 + STACK_BADGE_SIZE;
+    expect(b.minY).toBeGreaterThanOrEqual(handleBottom);
+    expect(b.maxX).toBeLessThanOrEqual(STACK_WIDTH / 2);
   });
 
   it('keeps a stack badge in the top-right corner of its bounds', () => {

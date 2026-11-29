@@ -11,10 +11,6 @@ import { getTokenSize } from '../objects/token/utils';
 import { getMatSize } from '../objects/mat/utils';
 import { getCounterDimensions } from '../objects/counter/utils';
 import { COUNTER_CLAMP_FLASH_DURATION_MS } from '../objects/counter/constants';
-import {
-  ZONE_LABEL_GAP,
-  ZONE_LABEL_HIT_HEIGHT,
-} from '../objects/zone/constants';
 import type { SceneManager } from '../SceneManager';
 import type { SelectionManager } from './SelectionManager';
 import type { CounterZone, HoverManager } from './HoverManager';
@@ -27,6 +23,7 @@ const KIND_LABEL_LETTER_SPACING = 1;
 // Padlock badge for locked objects (world units)
 const LOCK_BADGE_SIZE = 14;
 const LOCK_BADGE_INSET = 2;
+const LOCK_BADGE_LABEL_GAP = 4;
 const LOCK_BADGE_FILL = 0x1f2937;
 const LOCK_BADGE_STROKE = 0xf9fafb;
 
@@ -222,7 +219,7 @@ export class VisualManager {
     container.addChild(shapeGraphic);
 
     if (obj._locked) {
-      container.addChild(this.createLockBadge(obj));
+      container.addChild(this.createLockBadge(obj, shapeGraphic));
     }
 
     // Object behaviors handle their own text rendering via ctx.createKindLabel()
@@ -233,23 +230,35 @@ export class VisualManager {
   /**
    * Padlock badge for a locked object, drawn at the top-right corner of its
    * bounds (relative to the visual origin at _pos). Fixed world size.
+   * A zone's badge sits just right of its label, above the box, vertically
+   * centred on the label (the rendered label Text in `rendered`).
    * Only the redraw/create paths call this; minimal (ghost/preview) renders
    * go straight to behaviors.render and never get a badge.
    */
-  private createLockBadge(obj: TableObject): Graphics {
+  private createLockBadge(obj: TableObject, rendered: Container): Graphics {
     const bounds = getBehaviors(obj._kind).getBounds(obj);
-    // A zone's bounds include the label band above the box; use the box corner
-    const top =
+    const label =
       obj._kind === ObjectKind.Zone
-        ? bounds.minY + ZONE_LABEL_GAP + ZONE_LABEL_HIT_HEIGHT
-        : bounds.minY;
-    const cx =
-      bounds.maxX - obj._pos.x - LOCK_BADGE_SIZE / 2 - LOCK_BADGE_INSET;
-    const cy = top - obj._pos.y + LOCK_BADGE_SIZE / 2 + LOCK_BADGE_INSET;
+        ? rendered.children.find((c): c is Text => c instanceof Text)
+        : undefined;
+    let cx: number;
+    let cy: number;
+    if (label) {
+      cx =
+        label.x +
+        label.width * (1 - label.anchor.x) +
+        LOCK_BADGE_LABEL_GAP +
+        LOCK_BADGE_SIZE / 2;
+      cy = label.y + label.height * (0.5 - label.anchor.y);
+    } else {
+      cx = bounds.maxX - obj._pos.x - LOCK_BADGE_SIZE / 2 - LOCK_BADGE_INSET;
+      cy = bounds.minY - obj._pos.y + LOCK_BADGE_SIZE / 2 + LOCK_BADGE_INSET;
+    }
 
     const half = LOCK_BADGE_SIZE / 2;
-    const bodyTop = cy - 1;
     const shackleRadius = half * 0.45;
+    // Centre the shackle+body glyph (not just the body) on cy
+    const bodyTop = cy - (half + 1 - shackleRadius) / 2;
     const badge = new Graphics();
     badge.label = 'lock-badge';
     // Shackle
@@ -811,7 +820,7 @@ export class VisualManager {
     visual.addChild(shapeGraphic);
 
     if (obj._locked) {
-      visual.addChild(this.createLockBadge(obj));
+      visual.addChild(this.createLockBadge(obj, shapeGraphic));
     }
 
     // Object behaviors handle their own text rendering via ctx.createKindLabel()

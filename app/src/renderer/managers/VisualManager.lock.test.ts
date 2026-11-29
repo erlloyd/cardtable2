@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { Application } from 'pixi.js';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Application, CanvasTextMetrics, Text, TextStyle } from 'pixi.js';
 import type { Container } from 'pixi.js';
 import { ObjectKind } from '@cardtable2/shared';
 import type { TableObject } from '@cardtable2/shared';
@@ -39,6 +39,18 @@ describe('VisualManager - lock badge', () => {
   let sceneManager: SceneManager;
 
   beforeEach(() => {
+    // jsdom has no canvas 2D context; give Text a fixed measured size
+    vi.spyOn(CanvasTextMetrics, 'measureText').mockReturnValue({
+      text: 'Zone',
+      style: new TextStyle(),
+      width: 60,
+      height: 20,
+      lines: ['Zone'],
+      lineWidths: [60],
+      lineHeight: 20,
+      maxLineWidth: 60,
+      fontProperties: { ascent: 16, descent: 4, fontSize: 20 },
+    });
     visualManager = new VisualManager();
     visualManager.initialize(new Application(), RenderMode.Worker);
     objects = new Map();
@@ -46,6 +58,10 @@ describe('VisualManager - lock badge', () => {
       getObject: (id: string) => objects.get(id),
       getAllObjects: () => objects,
     } as unknown as SceneManager;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   function setup(id: string, kind: ObjectKind, locked: boolean): Container {
@@ -87,15 +103,35 @@ describe('VisualManager - lock badge', () => {
     expect(hasBadge(zone)).toBe(false);
   });
 
-  it('places a zone badge at the box corner, below the label band', () => {
+  it('places a zone badge right of its label, above the box, centred on the label', () => {
     const zone = setup('z1', ObjectKind.Zone, true);
     const badge = zone.children.find((c) => c.label === 'lock-badge')!;
     const b = badge.getLocalBounds();
+    const labelText = zone
+      .getChildAt(0)
+      .children.find((c) => c instanceof Text);
+    expect(labelText).toBeDefined();
+    const l = labelText!.getBounds();
     const zoneObj = objects.get('z1')!;
-    const bounds = getBehaviors(ObjectKind.Zone).getBounds(zoneObj);
     const boxTop =
-      bounds.minY + ZONE_LABEL_GAP + ZONE_LABEL_HIT_HEIGHT - zoneObj._pos.y;
-    expect(b.minY).toBeGreaterThanOrEqual(boxTop);
-    expect(b.maxX).toBeLessThanOrEqual(bounds.maxX - zoneObj._pos.x);
+      getBehaviors(ObjectKind.Zone).getBounds(zoneObj).minY +
+      ZONE_LABEL_GAP +
+      ZONE_LABEL_HIT_HEIGHT -
+      zoneObj._pos.y;
+    expect(b.maxY).toBeLessThanOrEqual(boxTop);
+    expect(b.minX).toBeGreaterThanOrEqual(l.maxX);
+    const labelCy = (l.minY + l.maxY) / 2;
+    expect((b.minY + b.maxY) / 2).toBeCloseTo(labelCy, 0);
+  });
+
+  it('keeps a stack badge in the top-right corner of its bounds', () => {
+    const stack = setup('s1', ObjectKind.Stack, true);
+    const b = stack.children
+      .find((c) => c.label === 'lock-badge')!
+      .getLocalBounds();
+    const obj = objects.get('s1')!;
+    const bounds = getBehaviors(ObjectKind.Stack).getBounds(obj);
+    expect(b.maxX).toBeLessThanOrEqual(bounds.maxX - obj._pos.x);
+    expect(b.minY).toBeGreaterThanOrEqual(bounds.minY - obj._pos.y);
   });
 });

@@ -309,9 +309,9 @@ async function marqueeSelectAll(page: Page): Promise<void> {
 }
 
 const lockItem = (page: Page) =>
-  page.getByRole('menuitem', { name: /Lock Object/ });
+  page.getByRole('menuitem', { name: /\bLock (Object|\d+ Objects)/ });
 const unlockItem = (page: Page) =>
-  page.getByRole('menuitem', { name: /Unlock Object/ });
+  page.getByRole('menuitem', { name: /Unlock (Object|\d+ Objects)/ });
 
 async function openMenuAt(page: Page, pt: Point): Promise<void> {
   const pos = await page.evaluate(

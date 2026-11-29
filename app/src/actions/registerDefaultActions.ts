@@ -415,7 +415,10 @@ export function registerDefaultActions(): () => void {
   // Object lock: blocks dragging only (direct and via zone carry)
   register({
     id: 'lock-object',
-    label: 'Lock Object',
+    label: (ctx) =>
+      ctx.selection.count === 1
+        ? 'Lock Object'
+        : `Lock ${ctx.selection.count} Objects`,
     shortLabel: 'Lock',
     icon: '🔒',
     shortcut: 'L',
@@ -429,9 +432,12 @@ export function registerDefaultActions(): () => void {
 
   register({
     id: 'unlock-object',
-    label: 'Unlock Object',
+    label: (ctx) =>
+      ctx.selection.count === 1
+        ? 'Unlock Object'
+        : `Unlock ${ctx.selection.count} Objects`,
     shortLabel: 'Unlock',
-    icon: '🔓',
+    icon: '🔑',
     shortcut: 'Shift+L',
     category: CARD_ACTIONS,
     description: 'Unlock selected objects so they can be dragged again',

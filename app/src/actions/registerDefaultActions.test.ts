@@ -902,6 +902,20 @@ describe('lock-object / unlock-object actions', () => {
     }
   });
 
+  it('labels count the selection like Shuffle, with distinct icons', () => {
+    const ids = [stack(), stack(), stack()];
+    const lock = action('lock-object');
+    const unlock = action('unlock-object');
+    const label = (a: typeof lock, c: ActionContext) =>
+      typeof a.label === 'function' ? a.label(c) : a.label;
+
+    expect(label(lock, ctxFor([ids[0]]))).toBe('Lock Object');
+    expect(label(lock, ctxFor(ids))).toBe('Lock 3 Objects');
+    expect(label(unlock, ctxFor([ids[0]]))).toBe('Unlock Object');
+    expect(label(unlock, ctxFor(ids))).toBe('Unlock 3 Objects');
+    expect(lock.icon).not.toBe(unlock.icon);
+  });
+
   it('neither is available with an empty selection', () => {
     expect(action('lock-object').isAvailable(ctxFor([]))).toBe(false);
     expect(action('unlock-object').isAvailable(ctxFor([]))).toBe(false);

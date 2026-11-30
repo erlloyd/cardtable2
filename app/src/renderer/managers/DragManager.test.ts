@@ -440,6 +440,11 @@ describe('DragManager', () => {
         expect(dragged).toContain('in1');
         expect(dragged).not.toContain('in2');
       });
+
+      it('a locked zone that is itself selected still keeps its contents', () => {
+        const dragged = dragOuter({ c1: { x: 100, y: 0 } }, ['outer', 'inner']);
+        expect(dragged).toEqual(['outer']);
+      });
     });
 
     it('a locked zone in a multi-selection stays put and carries nothing', () => {

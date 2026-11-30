@@ -1,10 +1,31 @@
-import type { StackObject } from '@cardtable2/shared';
+import type { StackObject, TableObject } from '@cardtable2/shared';
 import { ObjectKind, DRAG_SENTINEL_KEY } from '@cardtable2/shared';
 import type { Container } from 'pixi.js';
 import type { SceneManager } from '../SceneManager';
 import type { SelectionManager } from './SelectionManager';
 import { sendToBack, placeBySortKey } from '../drawOrder';
 import { isDiscardZone, getZoneBox } from '../objects/zone/utils';
+
+type ZoneBox = ReturnType<typeof getZoneBox>;
+
+/** A zone must lie wholly inside the box; anything else is tested by its position. */
+function isInsideBox(obj: TableObject, box: ZoneBox): boolean {
+  if (obj._kind === ObjectKind.Zone) {
+    const inner = getZoneBox(obj);
+    return (
+      inner.left >= box.left &&
+      inner.right <= box.right &&
+      inner.top >= box.top &&
+      inner.bottom <= box.bottom
+    );
+  }
+  return (
+    obj._pos.x >= box.left &&
+    obj._pos.x <= box.right &&
+    obj._pos.y >= box.top &&
+    obj._pos.y <= box.bottom
+  );
+}
 
 /**
  * Drag state for multi-object dragging.
@@ -318,6 +339,7 @@ export class DragManager {
       const obj = sceneManager.getObject(id);
       return obj?._kind === ObjectKind.Zone && !obj._locked;
     });
+    const gathered = new Set<string>();
     for (let i = 0; i < zoneWorklist.length; i++) {
       const zone = sceneManager.getObject(zoneWorklist[i]);
       if (!zone) continue;
@@ -333,26 +355,29 @@ export class DragManager {
         if (candidate._selectedBy && candidate._selectedBy !== actorId) {
           continue;
         }
-        if (candidate._kind === ObjectKind.Zone) {
-          const inner = getZoneBox(candidate);
-          if (
-            inner.left < box.left ||
-            inner.right > box.right ||
-            inner.top < box.top ||
-            inner.bottom > box.bottom
-          ) {
-            continue;
-          }
-          if (!candidate._locked) zoneWorklist.push(id);
-        } else if (
-          candidate._pos.x < box.left ||
-          candidate._pos.x > box.right ||
-          candidate._pos.y < box.top ||
-          candidate._pos.y > box.bottom
-        ) {
-          continue;
+        if (!isInsideBox(candidate, box)) continue;
+        if (candidate._kind === ObjectKind.Zone && !candidate._locked) {
+          zoneWorklist.push(id);
         }
         objectsToDrag.add(id);
+        gathered.add(id);
+      }
+    }
+
+    // A locked zone keeps its contents, whether it was selected or gathered:
+    // anything gathered that lies inside it stays with it. Explicitly selected
+    // objects are never in `gathered`, so they still drag.
+    const lockedBoxes: ZoneBox[] = [];
+    for (const id of objectsToDrag) {
+      const obj = sceneManager.getObject(id);
+      if (obj?._kind === ObjectKind.Zone && obj._locked) {
+        lockedBoxes.push(getZoneBox(obj));
+      }
+    }
+    for (const id of gathered) {
+      const obj = sceneManager.getObject(id);
+      if (obj && lockedBoxes.some((locked) => isInsideBox(obj, locked))) {
+        objectsToDrag.delete(id);
       }
     }
 

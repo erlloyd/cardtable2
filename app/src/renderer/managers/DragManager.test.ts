@@ -379,6 +379,74 @@ describe('DragManager', () => {
       expect(dragged).toEqual(expect.arrayContaining(['parent', 'child']));
     });
 
+    describe('a locked zone nested in a dragged zone keeps its contents', () => {
+      // outer box x[-300,300] y[-150,150]; inner box x[50,150] y[-50,50]
+      const outer = {
+        x: 0,
+        y: 0,
+        kind: Z,
+        meta: { width: 600, height: 300 },
+      };
+      const inner = {
+        x: 100,
+        y: 0,
+        kind: Z,
+        meta: { width: 100, height: 100 },
+        locked: true,
+      };
+      const dragOuter = (
+        objects: Parameters<typeof makeSceneManager>[0],
+        selected: string[] = [],
+      ): string[] => {
+        const sm = makeSceneManager({ outer, inner, ...objects });
+        drag.prepareObjectDrag('outer', 0, 0);
+        return drag.startObjectDrag(sm, makeSelectionManager(selected));
+      };
+
+      it('carries only the outer zone and its own contents', () => {
+        const dragged = dragOuter({
+          own: { x: -100, y: 0 },
+          in1: { x: 80, y: 0 },
+          in2: { x: 120, y: 10 },
+          tok: { x: 100, y: -20, kind: ObjectKind.Token },
+        });
+        expect([...dragged].sort()).toEqual(['outer', 'own']);
+      });
+
+      it('leaves zones nested inside the locked zone, locked or not', () => {
+        const dragged = dragOuter({
+          own: { x: -100, y: 0 },
+          deepZone: {
+            x: 100,
+            y: 0,
+            kind: Z,
+            meta: { width: 40, height: 40 },
+          },
+          deepCard: { x: 100, y: 0 },
+        });
+        expect([...dragged].sort()).toEqual(['outer', 'own']);
+      });
+
+      it('an object centered outside the locked box but overlapping it still drags', () => {
+        const dragged = dragOuter({ edge: { x: 151, y: 0 } });
+        expect(dragged).toContain('edge');
+      });
+
+      it('an explicitly selected object inside the locked zone still drags', () => {
+        const dragged = dragOuter(
+          { in1: { x: 80, y: 0 }, in2: { x: 120, y: 0 } },
+          ['outer', 'in1'],
+        );
+        expect(dragged).toContain('in1');
+        expect(dragged).not.toContain('in2');
+      });
+
+      it('a locked zone that is itself selected still keeps its contents', () => {
+        const dragged = dragOuter({ c1: { x: 100, y: 0 } }, ['outer', 'inner']);
+        expect(dragged).toEqual(['outer']);
+      });
+    });
+
     it('a locked zone in a multi-selection stays put and carries nothing', () => {
       const sm = makeSceneManager({
         zone: { ...zone, locked: true },

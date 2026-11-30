@@ -399,6 +399,41 @@ test.describe('Zone drag carries contents (ct-623)', () => {
     expect(after.get('dp')!.containerId).toBe('dz');
   });
 
+  test('dragging a zone by its label leaves a locked nested zone and its contents in place', async ({
+    page,
+  }) => {
+    const lockedInner = zoneSeed('L', { x: 80, y: 300 }, '000002', {
+      label: 'Locked',
+      width: 100,
+      height: 100,
+    });
+    lockedInner.obj._locked = true;
+    await seed(page, [
+      zoneSeed('P', { x: 0, y: 300 }, '000001', {
+        label: 'Play Area',
+        width: 300,
+        height: 200,
+      }),
+      lockedInner,
+      stackSeed('own', { x: -80, y: 300 }, '000003'),
+      stackSeed('c1', { x: 60, y: 300 }, '000004'),
+      stackSeed('c2', { x: 100, y: 300 }, '000005'),
+      {
+        id: 'tk',
+        obj: base('token', { x: 80, y: 335 }, '000006', {
+          _meta: { size: 10 },
+        }),
+      },
+    ]);
+    const before = await snapshot(page);
+
+    await drag(page, { x: 0, y: 184 }, { x: 0, y: 434 });
+
+    const after = await snapshot(page);
+    expectMovedBy(before, after, ['P', 'own'], { x: 0, y: 250 });
+    expectUnmoved(before, after, ['L', 'c1', 'c2', 'tk']);
+  });
+
   for (const gridSnap of [false, true]) {
     test(`dropping a discard pile on a deck merges only the pile and the zone snaps back${gridSnap ? ' (grid snap on)' : ''}`, async ({
       page,

@@ -90,6 +90,17 @@ export function ContextMenu({
     setMaxHeight(viewportHeight - y - VIEWPORT_MARGIN);
   }, [isOpen, position]);
 
+  // The menu is rendered `static`, so Headless UI only handles Escape while
+  // focus is inside it; right-clicking the canvas leaves focus elsewhere.
+  useEffect(() => {
+    if (!isOpen) return;
+    const handler = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [isOpen, onClose]);
+
   const [openSubmenuId, setOpenSubmenuId] = useState<string | null>(null);
   const [submenuPosition, setSubmenuPosition] = useState<{
     x: number;

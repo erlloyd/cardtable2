@@ -1027,6 +1027,40 @@ describe('ContextMenu', () => {
         />,
       );
 
+    it('Escape closes the menu even when focus is outside it', async () => {
+      const user = userEvent.setup();
+      renderMenu();
+      document.body.focus();
+      await user.keyboard('{Escape}');
+      expect(mockOnClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('Escape closes the menu while a submenu is open from hover', async () => {
+      const user = userEvent.setup();
+      renderMenu();
+      await user.hover(screen.getByTestId('context-menu-item-peek-like'));
+      expect(
+        screen.getByTestId('context-submenu-item-peek-like-one'),
+      ).toBeInTheDocument();
+      document.body.focus();
+      await user.keyboard('{Escape}');
+      expect(mockOnClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('Escape does nothing when the menu is closed', async () => {
+      const user = userEvent.setup();
+      render(
+        <ContextMenu
+          isOpen={false}
+          position={{ x: 100, y: 100 }}
+          onClose={mockOnClose}
+          context={context}
+        />,
+      );
+      await user.keyboard('{Escape}');
+      expect(mockOnClose).not.toHaveBeenCalled();
+    });
+
     it('renders a chevron and does not execute the parent on click', async () => {
       const user = userEvent.setup();
       renderMenu();

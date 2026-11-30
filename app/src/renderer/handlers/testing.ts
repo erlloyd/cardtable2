@@ -184,7 +184,9 @@ export function handleCheckAnimationState(
   } else {
     // Check if ANY animation is running (check AnimationManager, not ticker)
     // The ticker can remain started for hover animations even when target animations complete
-    isAnimating = context.animation.hasActiveAnimations();
+    isAnimating =
+      context.animation.hasActiveAnimations() ||
+      context.visual.isScaleAnimating();
   }
 
   console.log('[RendererCore] Animation state check:', {

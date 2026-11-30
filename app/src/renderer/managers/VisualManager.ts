@@ -1272,6 +1272,14 @@ export class VisualManager {
   }
 
   /**
+   * Whether the hover/drag scale lerp is still running. It advances once per
+   * ticker frame, so how long it takes depends on frame rate.
+   */
+  isScaleAnimating(): boolean {
+    return this.hoverAnimationActive;
+  }
+
+  /**
    * Request a render (convenience method).
    */
   requestRender(): void {

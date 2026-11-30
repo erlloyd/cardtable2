@@ -318,6 +318,7 @@ export class DragManager {
       const obj = sceneManager.getObject(id);
       return obj?._kind === ObjectKind.Zone && !obj._locked;
     });
+    const gathered = new Set<string>();
     for (let i = 0; i < zoneWorklist.length; i++) {
       const zone = sceneManager.getObject(zoneWorklist[i]);
       if (!zone) continue;
@@ -353,7 +354,33 @@ export class DragManager {
           continue;
         }
         objectsToDrag.add(id);
+        gathered.add(id);
       }
+    }
+
+    // A locked zone keeps its contents: anything gathered whose position (or,
+    // for a zone, whose box) lies inside a gathered locked zone stays with it.
+    // Explicitly selected objects are never in `gathered`, so they still drag.
+    const lockedBoxes = [...gathered]
+      .map((id) => sceneManager.getObject(id))
+      .filter((obj) => obj?._kind === ObjectKind.Zone && obj._locked)
+      .map((zone) => getZoneBox(zone!));
+    for (const id of gathered) {
+      const obj = sceneManager.getObject(id);
+      if (!obj) continue;
+      const box = obj._kind === ObjectKind.Zone ? getZoneBox(obj) : undefined;
+      const keptByLockedZone = lockedBoxes.some((locked) =>
+        box
+          ? box.left >= locked.left &&
+            box.right <= locked.right &&
+            box.top >= locked.top &&
+            box.bottom <= locked.bottom
+          : obj._pos.x >= locked.left &&
+            obj._pos.x <= locked.right &&
+            obj._pos.y >= locked.top &&
+            obj._pos.y <= locked.bottom,
+      );
+      if (keptByLockedZone) objectsToDrag.delete(id);
     }
 
     // Locked objects stay put. An attached child rides with its unlocked

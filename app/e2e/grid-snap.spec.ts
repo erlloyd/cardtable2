@@ -482,7 +482,7 @@ interface SnapPageGlobals {
     setObject: (id: string, obj: unknown) => void;
     getAllObjects: () => Map<
       string,
-      { _pos: Pt; _containerId?: string | null }
+      { _pos: Pt; _containerId?: string | null; _cards?: unknown[] }
     >;
   };
   __TEST_BOARD__?: {
@@ -705,5 +705,144 @@ test.describe('Grid snap moves rigid groups (ct-623.9.1)', () => {
     const after = await storePositions(page);
     expect(after.p).toMatchObject({ x: 0, y: -200 });
     expect(after.a).toMatchObject({ x: 0, y: -178 });
+  });
+});
+
+test.describe('Grid snap drop onto an off-grid deck (ct-623.9.6)', () => {
+  const DECK = { x: -150, y: 0 };
+
+  const cardCounts = (page: Page) =>
+    page.evaluate(() => {
+      const out: Record<string, number> = {};
+      const store = (globalThis as unknown as SnapPageGlobals).__TEST_STORE__!;
+      for (const [id, o] of store.getAllObjects()) {
+        out[id] = o._cards?.length ?? 0;
+      }
+      return out;
+    });
+
+  test.beforeEach(async ({ page }, testInfo) => {
+    const tableId = `grid-snap-deck-${testInfo.testId.replace(/[^a-z0-9]/gi, '-')}`;
+    await page.goto(`/dev/table/${tableId}`);
+    await expect(page.locator('text=Store: ✓ Ready')).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(page.getByTestId('worker-status')).toContainText(
+      'Initialized',
+      { timeout: 5000 },
+    );
+    await expect(page.getByTestId('board-canvas')).toBeVisible({
+      timeout: 5000,
+    });
+    await page.waitForFunction(() => {
+      const g = globalThis as unknown as SnapPageGlobals;
+      return Boolean(g.__TEST_BOARD__) && Boolean(g.__ctTest);
+    });
+    await page.keyboard.press('g');
+  });
+
+  async function dragTo(page: Page, from: Pt, to: Pt) {
+    await page.evaluate(
+      async ([f, t]) => {
+        const g = globalThis as unknown as SnapPageGlobals;
+        await g.__ctTest!.drag(f, t);
+        await g.__TEST_BOARD__!.waitForRenderer();
+      },
+      [from, to] as const,
+    );
+  }
+
+  test('a single card dropped on an off-grid deck merges into it', async ({
+    page,
+  }) => {
+    await seedObjects(page, [
+      {
+        id: 'd',
+        obj: seedObj('stack', DECK, '000001', {
+          _cards: [{ code: 'd-1' }],
+          _faceUp: true,
+        }),
+      },
+      {
+        id: 'c',
+        obj: seedObj('stack', { x: 200, y: 300 }, '000002', {
+          _cards: [{ code: 'c-1' }],
+          _faceUp: true,
+        }),
+      },
+    ]);
+
+    await dragTo(page, { x: 200, y: 300 }, DECK);
+
+    await expect.poll(() => cardCounts(page)).toEqual({ d: 2 });
+    expect((await storePositions(page)).d).toMatchObject(DECK);
+  });
+
+  test('a 2-card discard pile dropped on an off-grid deck merges and leaves its zone behind', async ({
+    page,
+  }) => {
+    await seedObjects(page, [
+      {
+        id: 'd',
+        obj: seedObj('stack', DECK, '000001', {
+          _cards: [{ code: 'd-1' }],
+          _faceUp: true,
+        }),
+      },
+      {
+        id: 'z',
+        obj: seedObj('zone', { x: 200, y: 300 }, '000002', {
+          _meta: {
+            isDiscardZone: true,
+            label: 'Discard',
+            width: 71,
+            height: 96,
+          },
+        }),
+      },
+      {
+        id: 'p',
+        obj: seedObj('stack', { x: 200, y: 300 }, '000003', {
+          _cards: [{ code: 'p-1' }, { code: 'p-2' }],
+          _faceUp: true,
+          _containerId: 'z',
+        }),
+      },
+    ]);
+
+    await dragTo(page, { x: 200, y: 300 }, DECK);
+
+    await expect.poll(() => cardCounts(page)).toEqual({ d: 3, z: 0 });
+    const after = await storePositions(page);
+    expect(after.d).toMatchObject(DECK);
+    expect(after.z).toMatchObject({ x: 200, y: 300 });
+  });
+
+  test('control: a card dropped on empty table still snaps to the grid', async ({
+    page,
+  }) => {
+    await seedObjects(page, [
+      {
+        id: 'd',
+        obj: seedObj('stack', DECK, '000001', {
+          _cards: [{ code: 'd-1' }],
+          _faceUp: true,
+        }),
+      },
+      {
+        id: 'c',
+        obj: seedObj('stack', { x: 200, y: 300 }, '000002', {
+          _cards: [{ code: 'c-1' }],
+          _faceUp: true,
+        }),
+      },
+    ]);
+
+    await dragTo(page, { x: 200, y: 300 }, { x: 240, y: -160 });
+
+    await expect
+      .poll(async () => (await storePositions(page)).c)
+      .toMatchObject({ x: 200, y: -200 });
+    expect((await cardCounts(page)).d).toBe(1);
   });
 });

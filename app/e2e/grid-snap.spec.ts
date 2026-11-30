@@ -488,6 +488,7 @@ interface SnapPageGlobals {
   __TEST_BOARD__?: {
     waitForRenderer: () => Promise<void>;
     waitForSelectionSettled: () => Promise<void>;
+    waitForAnimationsComplete: () => Promise<void>;
   };
   __ctTest?: {
     drag: (from: Pt, to: Pt, opts?: { steps?: number }) => Promise<void>;
@@ -688,6 +689,9 @@ test.describe('Grid snap moves rigid groups (ct-623.9.1)', () => {
         await tick();
       }
       await g.__TEST_BOARD__!.waitForRenderer();
+      // The dragged cards' lift scale and glow ease in over several frames, so
+      // the pixels are not stable until that animation has finished.
+      await g.__TEST_BOARD__!.waitForAnimationsComplete();
     });
 
     const belowMid = await clipAt({ x: 28, y: -140 });

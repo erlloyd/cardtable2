@@ -5,7 +5,11 @@ import type {
 } from '@cardtable2/shared';
 import { HoverManager } from '../managers/HoverManager';
 import type { RendererContext } from '../RendererContext';
-import { handlePointerLeave, handlePointerMove } from './pointer';
+import {
+  handlePointerLeave,
+  handlePointerMove,
+  handlePointerUp,
+} from './pointer';
 import { DragManager } from '../managers/DragManager';
 import { ObjectKind } from '@cardtable2/shared';
 
@@ -216,5 +220,103 @@ describe('handlePointerMove - locked objects', () => {
     );
     expect(startPan).not.toHaveBeenCalled();
     expect(startRectangleSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe('handlePointerUp - grid snap vs drop target (ct-623.9.6)', () => {
+  const upMessage = {
+    type: 'pointer-up',
+    event: {
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 0,
+      clientY: 0,
+      isPrimary: true,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    },
+  } as Extract<MainToRendererMessage, { type: 'pointer-up' }>;
+
+  // Dragged card released at (-150, 0); optional deck target under it.
+  function buildDropContext(hasDeck: boolean) {
+    const card = {
+      _id: 'c',
+      _kind: ObjectKind.Stack,
+      _pos: { x: -150, y: 0, r: 0 },
+    };
+    const deck = {
+      _id: 'd',
+      _kind: ObjectKind.Stack,
+      _pos: { x: -150, y: 0, r: 0 },
+    };
+    const objects: Record<string, typeof card> = { c: card, d: deck };
+    const postResponse = vi.fn<(msg: RendererToMainMessage) => void>();
+    const visual = {
+      updateStackTargetFeedback: vi.fn(),
+      updateAttachTargetFeedback: vi.fn(),
+      updateDragFeedback: vi.fn(),
+      getAllVisuals: () => new Map(),
+    };
+    const context = {
+      gridSnapEnabled: true,
+      gridSnap: { clearGhosts: vi.fn() },
+      drag: {
+        isDragging: () => true,
+        getDraggedObjectIds: () => ['c'],
+        getDraggedObjectId: () => 'c',
+        getPileCarriedIds: () => new Set<string>(),
+        revertPileCarried: vi.fn(),
+        clearDropHolds: vi.fn(),
+        endObjectDrag: () => [
+          { id: 'c', pos: { ...card._pos }, containerId: null },
+        ],
+      },
+      gestures: {
+        removePointer: vi.fn(),
+        getPointerCount: () => 0,
+        getPointerDownEvent: () => null,
+        clearPointerDownEvent: vi.fn(),
+      },
+      camera: { isPinchingActive: () => false, isPanningActive: () => false },
+      rectangleSelect: { isSelecting: () => false },
+      selection: { isSelected: () => false },
+      hover: new HoverManager(),
+      coordConverter: { screenToWorld: () => ({ x: -150, y: 0 }) },
+      worldContainer: {},
+      sceneManager: {
+        getObject: (id: string) => objects[id],
+        hitTest: () => (hasDeck ? { id: 'd' } : null),
+      },
+      visual,
+      postResponse,
+      app: { stage: {}, renderer: { render: vi.fn() } },
+    } as unknown as RendererContext;
+    return { context, postResponse, card };
+  }
+
+  it('merges into an off-grid deck instead of snapping away from it', () => {
+    const { context, postResponse, card } = buildDropContext(true);
+
+    handlePointerUp(upMessage, context);
+
+    expect(postResponse).toHaveBeenCalledWith({
+      type: 'stack-objects',
+      ids: ['c'],
+      targetId: 'd',
+    });
+    expect(card._pos).toMatchObject({ x: -150, y: 0 });
+  });
+
+  it('control: snaps to the grid when there is no drop target', () => {
+    const { context, postResponse, card } = buildDropContext(false);
+
+    handlePointerUp(upMessage, context);
+
+    expect(postResponse).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'stack-objects' }),
+    );
+    expect(card._pos.x).toBe(-100);
   });
 });

@@ -26,10 +26,7 @@ import {
 } from '../store/YjsActions';
 import type { YjsStore } from '../store/YjsStore';
 import { discardCardFromHand } from '../store/YjsHandActions';
-import {
-  areAllSelectedStacksExhausted,
-  areAllSelectedStacksReady,
-} from '../store/YjsSelectors';
+import { areAllSelectedStacksReady } from '../store/YjsSelectors';
 import { resolveEffectiveAttachmentLayout } from '../store/attachmentLayout';
 import { showToast } from '../toast/toastStore';
 
@@ -102,25 +99,15 @@ export function registerDefaultActions(): () => void {
   // Object action: Exhaust/Ready (only for stacks)
   register({
     id: 'exhaust-cards',
-    label: (ctx) => {
-      const allExhausted = areAllSelectedStacksExhausted(ctx.store);
-      const allReady = areAllSelectedStacksReady(ctx.store);
-      if (allExhausted) return 'Ready Cards';
-      if (allReady) return 'Exhaust Cards';
-      return 'Exhaust/Ready Cards';
-    },
-    shortLabel: (ctx) => {
-      const allExhausted = areAllSelectedStacksExhausted(ctx.store);
-      const allReady = areAllSelectedStacksReady(ctx.store);
-      if (allExhausted) return 'Ready';
-      if (allReady) return 'Exhaust';
-      return 'Exhaust/Ready';
-    },
+    label: (ctx) =>
+      areAllSelectedStacksReady(ctx.store) ? 'Exhaust Cards' : 'Ready Cards',
+    shortLabel: (ctx) =>
+      areAllSelectedStacksReady(ctx.store) ? 'Exhaust' : 'Ready',
     icon: '↻',
     shortcut: 'E',
     category: CARD_ACTIONS,
     description:
-      'Toggle exhaust state (rotate 90° to exhaust, rotate back to ready)',
+      'Exhaust selected cards (rotate 90°); if any are exhausted, ready them all (rotate back)',
     isAvailable: (ctx) => ctx.selection.count > 0 && ctx.selection.hasStacks,
     execute: (ctx) => {
       const exhausted = exhaustCards(ctx.store, ctx.selection.ids);

@@ -27,6 +27,7 @@ interface StoreObject {
   _pos: { x: number; y: number; r: number };
   _cards?: CardEntry[];
   _containerId?: string | null;
+  _selectedBy?: string | null;
 }
 
 interface PageTestStore {
@@ -41,7 +42,11 @@ interface PageTestBoard {
 
 interface PageCtTest {
   click: (pt: Point) => void;
-  drag: (from: Point, to: Point, opts?: { steps?: number }) => Promise<void>;
+  drag: (
+    from: Point,
+    to: Point,
+    opts?: { steps?: number; stepDelayMs?: number },
+  ) => Promise<void>;
 }
 
 interface PageGlobals {
@@ -144,14 +149,19 @@ async function snapshot(page: Page): Promise<Map<string, Snapshot>> {
   return new Map(rows.map(({ id, ...rest }) => [id, rest]));
 }
 
-async function drag(page: Page, from: Point, to: Point): Promise<void> {
+async function drag(
+  page: Page,
+  from: Point,
+  to: Point,
+  stepDelayMs?: number,
+): Promise<void> {
   await page.evaluate(
-    async ([f, t]) => {
+    async ([f, t, delay]) => {
       const g = globalThis as unknown as PageGlobals;
-      await g.__ctTest!.drag(f, t, { steps: 10 });
+      await g.__ctTest!.drag(f, t, { steps: 10, stepDelayMs: delay });
       await g.__TEST_BOARD__!.waitForRenderer();
     },
-    [from, to] as const,
+    [from, to, stepDelayMs] as const,
   );
 }
 
@@ -261,6 +271,106 @@ test.describe('Zone drag carries contents (ct-623)', () => {
     expect(after.get('p')!.containerId).toBe('z');
   });
 
+  test('dragging a 2+ card discard pile by its body also drags the zone', async ({
+    page,
+  }) => {
+    await seed(page, DISCARD_SCENE);
+    const before = await snapshot(page);
+
+    await drag(page, { x: 60, y: -35 }, { x: 60, y: -235 });
+
+    const after = await snapshot(page);
+    expectMovedBy(before, after, ['z', 'p', 't', 'a'], { x: 0, y: -200 });
+    expectUnmoved(before, after, ['o', 'h']);
+    expect(after.get('p')!.containerId).toBe('z');
+
+    // Discard h: it must merge into p, not start a second pile
+    await page.evaluate(async () => {
+      const g = globalThis as unknown as PageGlobals;
+      g.__ctTest!.click({ x: -200, y: 0 });
+      await g.__TEST_BOARD__!.waitForSelectionSettled();
+    });
+    await page.keyboard.press('x');
+    await page.evaluate(async () => {
+      await (
+        globalThis as unknown as PageGlobals
+      ).__TEST_BOARD__!.waitForRenderer();
+    });
+
+    await expect
+      .poll(async () => {
+        const piles = [...(await snapshot(page)).values()].filter(
+          (o) => o.kind === 'stack' && o.containerId === 'z',
+        );
+        return piles.map((o) => ({ pos: o.pos, cards: o.cards.length }));
+      })
+      .toEqual([{ pos: { x: 75, y: -200 }, cards: 3 }]);
+  });
+
+  test('dragging a single-card discard pile leaves the zone behind', async ({
+    page,
+  }) => {
+    await seed(page, [
+      zoneSeed('z', { x: 75, y: 0 }, '000001', {
+        isDiscardZone: true,
+        label: 'Discard',
+        width: 71,
+        height: 96,
+      }),
+      stackSeed('p1', { x: 75, y: 0 }, '000002', { _containerId: 'z' }),
+    ]);
+
+    await drag(page, { x: 60, y: -35 }, { x: 60, y: -235 });
+
+    const after = await snapshot(page);
+    expect(after.get('p1')!.pos).toEqual({ x: 75, y: -200 });
+    expect(after.get('p1')!.containerId).toBeNull();
+    expect(after.get('z')!.pos).toEqual({ x: 75, y: 0 });
+  });
+
+  test('pulling a card off a discard pile by its unstack handle leaves the pile and zone in place', async ({
+    page,
+  }) => {
+    await seed(page, [
+      zoneSeed('z', { x: 75, y: 0 }, '000001', {
+        isDiscardZone: true,
+        label: 'Discard',
+        width: 71,
+        height: 96,
+      }),
+      stackSeed('p', { x: 75, y: 0 }, '000002', {
+        _cards: [{ code: 'p-1' }, { code: 'p-2' }],
+        _containerId: 'z',
+      }),
+    ]);
+
+    // Unstack handle: top-right corner (STACK 63x88, badge 18), as in
+    // discard-home-zone.spec.ts HANDLE_OFFSET
+    await drag(
+      page,
+      { x: 75 + 63 / 2 - 18 / 2, y: 0 - 88 / 2 + 18 / 2 },
+      { x: -100, y: -200 },
+      100,
+    );
+
+    const freshStack = async () =>
+      [...(await snapshot(page)).entries()].find(
+        ([id, o]) => o.kind === 'stack' && id !== 'p',
+      )?.[1];
+    // The new stack lands near the drop point (it is created at the cursor)
+    await expect
+      .poll(async () => {
+        const f = await freshStack();
+        return f ? Math.hypot(f.pos.x + 100, f.pos.y + 200) : Infinity;
+      })
+      .toBeLessThan(40);
+    expect((await freshStack())!.cards).toHaveLength(1);
+    const after = await snapshot(page);
+    expect(after.get('z')!.pos).toEqual({ x: 75, y: 0 });
+    expect(after.get('p')!.pos).toEqual({ x: 75, y: 0 });
+    expect(after.get('p')!.cards).toHaveLength(1);
+  });
+
   test('dragging a play-area zone by its label carries a nested discard zone and its pile', async ({
     page,
   }) => {
@@ -288,4 +398,83 @@ test.describe('Zone drag carries contents (ct-623)', () => {
     expectUnmoved(before, after, ['e']);
     expect(after.get('dp')!.containerId).toBe('dz');
   });
+
+  test('dragging a zone by its label leaves a locked nested zone and its contents in place', async ({
+    page,
+  }) => {
+    const lockedInner = zoneSeed('L', { x: 80, y: 300 }, '000002', {
+      label: 'Locked',
+      width: 100,
+      height: 100,
+    });
+    lockedInner.obj._locked = true;
+    await seed(page, [
+      zoneSeed('P', { x: 0, y: 300 }, '000001', {
+        label: 'Play Area',
+        width: 300,
+        height: 200,
+      }),
+      lockedInner,
+      stackSeed('own', { x: -80, y: 300 }, '000003'),
+      stackSeed('c1', { x: 60, y: 300 }, '000004'),
+      stackSeed('c2', { x: 100, y: 300 }, '000005'),
+      {
+        id: 'tk',
+        obj: base('token', { x: 80, y: 335 }, '000006', {
+          _meta: { size: 10 },
+        }),
+      },
+    ]);
+    const before = await snapshot(page);
+
+    await drag(page, { x: 0, y: 184 }, { x: 0, y: 434 });
+
+    const after = await snapshot(page);
+    expectMovedBy(before, after, ['P', 'own'], { x: 0, y: 250 });
+    expectUnmoved(before, after, ['L', 'c1', 'c2', 'tk']);
+  });
+
+  for (const gridSnap of [false, true]) {
+    test(`dropping a discard pile on a deck merges only the pile and the zone snaps back${gridSnap ? ' (grid snap on)' : ''}`, async ({
+      page,
+    }) => {
+      await seed(page, [
+        ...DISCARD_SCENE.filter((s) => !['a', 'o', 'h'].includes(s.id)),
+        // On a grid point: grid snap moves the dropped pile to the nearest one
+        stackSeed('d', { x: -100, y: 0 }, '000006', {
+          _cards: [{ code: 'd-1' }, { code: 'd-2' }],
+        }),
+      ]);
+      if (gridSnap) {
+        await page.keyboard.press('g');
+      }
+
+      await drag(page, { x: 60, y: -35 }, { x: -115, y: -35 });
+
+      await expect
+        .poll(async () => (await snapshot(page)).has('p'))
+        .toBe(false);
+      const after = await snapshot(page);
+      expect(after.get('d')!.cards).toHaveLength(4);
+      expect(after.get('z')!.pos).toEqual({ x: 75, y: 0 });
+      expect(after.get('t')!.pos).toEqual({ x: 80, y: 10 });
+
+      // The renderer put z back too: its label point selects it again
+      await page.evaluate(async () => {
+        const g = globalThis as unknown as PageGlobals;
+        g.__ctTest!.click({ x: 75, y: -66 });
+        await g.__TEST_BOARD__!.waitForSelectionSettled();
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (globalThis as unknown as PageGlobals)
+                .__TEST_STORE__!.getAllObjects()
+                .get('z')?._selectedBy ?? null,
+          ),
+        )
+        .not.toBeNull();
+    });
+  }
 });

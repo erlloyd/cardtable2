@@ -13,7 +13,7 @@ import {
   type TableObject,
 } from '@cardtable2/shared';
 import type { RendererContext } from '../RendererContext';
-import { snapMultipleToGrid } from '../../utils/gridSnap';
+import { computeDragSnap, computeGhostSnap } from '../dragSnap';
 import { getBehaviors } from '../objects';
 import {
   STACK_WIDTH,
@@ -294,8 +294,14 @@ export function handlePointerMove(
       ) {
         // Determine what to start based on what was prepared in handlePointerDown
         const draggedId = context.drag.getDraggedObjectId();
+        // A locked object can't be dragged (the unstack handle still works),
+        // so the gesture falls through to rectangle select / pan.
+        const isLockedDrag =
+          !!draggedId &&
+          !context.drag.isUnstackDragActive() &&
+          context.sceneManager.getObject(draggedId)?._locked === true;
 
-        if (draggedId) {
+        if (draggedId && !isLockedDrag) {
           // Check if this is an unstack drag - if so, create real stack immediately
           if (context.drag.isUnstackDragActive()) {
             // Calculate world position for new stack
@@ -465,7 +471,12 @@ export function handlePointerMove(
         );
 
         // Detect drop zone (stack vs attach) for visual feedback
-        detectAndShowDropZone(context, worldPos.x, worldPos.y, event);
+        const dropZone = detectAndShowDropZone(
+          context,
+          worldPos.x,
+          worldPos.y,
+          event,
+        );
 
         // Send drag state update for awareness (M5-T1)
         const dragStateUpdate = context.drag.getDragStateUpdate(
@@ -481,30 +492,15 @@ export function handlePointerMove(
           });
         }
 
-        // Render grid snap ghosts if enabled
-        if (context.gridSnapEnabled) {
+        // Render grid snap ghosts if enabled (none over a drop target: it merges, not snaps)
+        if (context.gridSnapEnabled && !dropZone) {
           const draggedIds = context.drag.getDraggedObjectIds();
 
-          // Gather all dragged objects with their current positions
-          const objectsToSnap: Array<{
-            id: string;
-            pos: { x: number; y: number; r: number };
-          }> = [];
-
-          for (const objectId of draggedIds) {
-            const obj = context.sceneManager.getObject(objectId);
-            if (!obj) {
-              console.warn(
-                `[pointer] Cannot calculate snap position for object ${objectId}: Object not found. ` +
-                  'Drag state may be stale.',
-              );
-              continue;
-            }
-            objectsToSnap.push({ id: objectId, pos: obj._pos });
-          }
-
-          // Calculate collision-free snapped positions for all objects
-          const snappedPositions = snapMultipleToGrid(objectsToSnap, true);
+          // Ghosts match where the drop lands; attached cards get none
+          const snappedPositions = computeGhostSnap(
+            draggedIds,
+            context.sceneManager,
+          );
 
           // Convert to ghost data format
           const ghostData: Array<{
@@ -1122,34 +1118,28 @@ function clearDragState(
   if (event.isPrimary) {
     // Clear object drag state (M2-T5)
     if (context.drag.isDragging()) {
+      // Detect the drop target at the live (pre-snap) position, the same one
+      // the in-drag Stack/Attach highlight used, so the drop matches it.
+      const worldPos = context.coordConverter.screenToWorld(
+        event.clientX,
+        event.clientY,
+        context.worldContainer,
+      );
+      const dropZone = detectDropZone(context, worldPos.x, worldPos.y, event);
+
       // Apply grid snap to final positions on pointer-up if enabled
       // DESIGN: Snap occurs at drag end rather than during drag for two reasons:
       //   1. Performance: Avoid modifying Yjs store on every pointer-move event
       //   2. UX: Allow free dragging with visual preview, snap only on commit
       // Uses collision-free snapping to ensure each object gets its own grid space
-      if (context.gridSnapEnabled) {
+      // A drop onto a target merges/attaches instead, so it is not snapped.
+      if (context.gridSnapEnabled && !dropZone) {
         const draggedIds = context.drag.getDraggedObjectIds();
 
-        // Gather all dragged objects with their current positions
-        const objectsToSnap: Array<{
-          id: string;
-          pos: { x: number; y: number; r: number };
-        }> = [];
-
-        for (const objectId of draggedIds) {
-          const obj = context.sceneManager.getObject(objectId);
-          if (!obj) {
-            console.warn(
-              `[pointer] Cannot snap object ${objectId}: Object not found during drop. ` +
-                'This object will not be snapped to grid.',
-            );
-            continue;
-          }
-          objectsToSnap.push({ id: objectId, pos: obj._pos });
-        }
-
-        // Calculate collision-free snapped positions
-        const snappedPositions = snapMultipleToGrid(objectsToSnap, true);
+        const snappedPositions = computeDragSnap(
+          draggedIds,
+          context.sceneManager,
+        );
 
         // Apply snapped positions to objects
         let snappedCount = 0;
@@ -1174,15 +1164,16 @@ function clearDragState(
       context.gridSnap.clearGhosts();
 
       // Get dragged object IDs before ending drag
-      const draggedIds = context.drag.getDraggedObjectIds();
+      const allDraggedIds = context.drag.getDraggedObjectIds();
 
-      // Detect drop zone at final drop position
-      const worldPos = context.coordConverter.screenToWorld(
-        event.clientX,
-        event.clientY,
-        context.worldContainer,
-      );
-      const dropZone = detectDropZone(context, worldPos.x, worldPos.y, event);
+      // A pile that merges leaves its pulled zone (and contents) where they were
+      if (dropZone) {
+        context.drag.revertPileCarried(
+          context.sceneManager,
+          context.visual.getAllVisuals(),
+        );
+      }
+      const draggedIds = context.drag.getDraggedObjectIds();
 
       // Clear both target feedbacks
       context.visual.updateStackTargetFeedback(
@@ -1202,7 +1193,7 @@ function clearDragState(
       const positionUpdates = context.drag.endObjectDrag(context.sceneManager);
 
       // Clear drag visual feedback for all dragged objects
-      for (const objectId of draggedIds) {
+      for (const objectId of allDraggedIds) {
         const isSelected = context.selection.isSelected(objectId);
         context.visual.updateDragFeedback(
           objectId,
@@ -1395,8 +1386,12 @@ function detectDropZone(
   const testX = primaryObj ? primaryObj._pos.x : worldX;
   const testY = primaryObj ? primaryObj._pos.y : worldY;
 
-  // Check if all dragged objects are stacks with canStack capability
+  // Check if all dragged objects are stacks with canStack capability.
+  // Objects that only came along because a pile pulled its zone are not part
+  // of the merge (they snap back on drop).
+  const pileCarried = context.drag.getPileCarriedIds();
   for (const id of draggedIds) {
+    if (pileCarried.has(id)) continue;
     const obj = context.sceneManager.getObject(id);
     if (!obj) continue;
 
@@ -1460,7 +1455,7 @@ function detectAndShowDropZone(
   worldX: number,
   worldY: number,
   event?: { shiftKey?: boolean; altKey?: boolean },
-): void {
+): DropZoneResult | null {
   const result = detectDropZone(context, worldX, worldY, event);
   const draggedId = context.drag.getDraggedObjectId();
 
@@ -1529,4 +1524,5 @@ function detectAndShowDropZone(
       );
     }
   }
+  return result;
 }

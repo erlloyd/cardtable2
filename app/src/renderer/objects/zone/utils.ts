@@ -43,3 +43,20 @@ export function getZoneLabel(obj: TableObject): string {
 export function isDiscardZone(obj: TableObject): boolean {
   return obj._meta?.isDiscardZone === true;
 }
+
+/** A zone's body box (no label band), edges inclusive. */
+export function getZoneBox(zone: TableObject): {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+} {
+  const halfW = getZoneWidth(zone) / 2;
+  const halfH = getZoneHeight(zone) / 2;
+  return {
+    left: zone._pos.x - halfW,
+    right: zone._pos.x + halfW,
+    top: zone._pos.y - halfH,
+    bottom: zone._pos.y + halfH,
+  };
+}

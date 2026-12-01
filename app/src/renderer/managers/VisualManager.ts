@@ -6,7 +6,12 @@ import { getBehaviors } from '../objects';
 import type { CounterZoneState, RenderContext } from '../objects/types';
 import { createScaleStrokeWidth } from '../handlers/objects';
 import type { TextureLoader } from '../services/TextureLoader';
-import { STACK_WIDTH, STACK_HEIGHT } from '../objects/stack/constants';
+import {
+  STACK_WIDTH,
+  STACK_HEIGHT,
+  STACK_BADGE_SIZE,
+} from '../objects/stack/constants';
+import { getCardCount } from '../objects/stack/utils';
 import { getTokenSize } from '../objects/token/utils';
 import { getMatSize } from '../objects/mat/utils';
 import { getCounterDimensions } from '../objects/counter/utils';
@@ -19,6 +24,28 @@ import { RenderMode } from '../IRendererAdapter';
 // Letter spacing keeps the 2px label stroke from closing gaps between glyphs
 const KIND_LABEL_FONT_SIZE = 16;
 const KIND_LABEL_LETTER_SPACING = 1;
+
+// Padlock badge for locked objects (world units)
+// The BODY is square (LOCK_BADGE_BODY_SIZE wide and tall); the shackle arch
+// sits centred on top, so the whole icon is taller than wide.
+// Width: body + 0.5 body stroke each side. Height: half the shackle-outline
+// overhang + shackle radius + leg + body + 0.5 body stroke.
+const LOCK_BADGE_BODY_SIZE = 9;
+const LOCK_BADGE_SHACKLE_R = 3;
+const LOCK_BADGE_SHACKLE_LEG = 1; // straight legs below the arch
+const LOCK_BADGE_SHACKLE_OUTLINE = 4;
+const LOCK_BADGE_W = LOCK_BADGE_BODY_SIZE + 1;
+const LOCK_BADGE_H =
+  LOCK_BADGE_SHACKLE_OUTLINE / 2 +
+  LOCK_BADGE_SHACKLE_R +
+  LOCK_BADGE_SHACKLE_LEG +
+  LOCK_BADGE_BODY_SIZE +
+  0.5;
+const LOCK_BADGE_INSET = 2;
+const LOCK_BADGE_HANDLE_GAP = 2;
+const LOCK_BADGE_LABEL_GAP = 4;
+const LOCK_BADGE_FILL = 0x1f2937;
+const LOCK_BADGE_STROKE = 0xf9fafb;
 
 /**
  * VisualManager - Manages visual effects and object rendering.
@@ -211,9 +238,92 @@ export class VisualManager {
     );
     container.addChild(shapeGraphic);
 
+    if (obj._locked) {
+      container.addChild(this.createLockBadge(obj, shapeGraphic));
+    }
+
     // Object behaviors handle their own text rendering via ctx.createKindLabel()
 
     return container;
+  }
+
+  /**
+   * Padlock badge for a locked object, drawn at the top-right corner of its
+   * bounds (relative to the visual origin at _pos). Fixed world size.
+   * A zone's badge sits just right of its label, above the box, vertically
+   * centred on the label (the rendered label Text in `rendered`).
+   * Only the redraw/create paths call this; minimal (ghost/preview) renders
+   * go straight to behaviors.render and never get a badge.
+   */
+  private createLockBadge(obj: TableObject, rendered: Container): Graphics {
+    const bounds = getBehaviors(obj._kind).getBounds(obj);
+    const label =
+      obj._kind === ObjectKind.Zone
+        ? rendered.children.find((c): c is Text => c instanceof Text)
+        : undefined;
+    let cx: number;
+    let cy: number;
+    if (label) {
+      cx =
+        label.x +
+        label.width * (1 - label.anchor.x) +
+        LOCK_BADGE_LABEL_GAP +
+        LOCK_BADGE_W / 2;
+      cy = label.y + label.height * (0.5 - label.anchor.y);
+    } else {
+      cx = bounds.maxX - obj._pos.x - LOCK_BADGE_W / 2 - LOCK_BADGE_INSET;
+      // A multi-card stack has the unstack handle flush in the top-right
+      // corner; park the padlock just below it.
+      const belowHandle =
+        obj._kind === ObjectKind.Stack && getCardCount(obj) >= 2
+          ? STACK_BADGE_SIZE + LOCK_BADGE_HANDLE_GAP - LOCK_BADGE_INSET
+          : 0;
+      cy =
+        bounds.minY -
+        obj._pos.y +
+        LOCK_BADGE_H / 2 +
+        LOCK_BADGE_INSET +
+        belowHandle;
+    }
+
+    // Stroked bounds span cy ± H/2; the shackle outline overhangs the arc
+    // top by half its width.
+    const top = cy - LOCK_BADGE_H / 2 + LOCK_BADGE_SHACKLE_OUTLINE / 2;
+    const arcCy = top + LOCK_BADGE_SHACKLE_R;
+    const bodyTop = arcCy + LOCK_BADGE_SHACKLE_LEG;
+    const shackle = (g: Graphics) => {
+      g.moveTo(cx - LOCK_BADGE_SHACKLE_R, bodyTop)
+        .lineTo(cx - LOCK_BADGE_SHACKLE_R, arcCy)
+        .arc(cx, arcCy, LOCK_BADGE_SHACKLE_R, Math.PI, 0)
+        .lineTo(cx + LOCK_BADGE_SHACKLE_R, bodyTop);
+    };
+    const badge = new Graphics();
+    badge.label = 'lock-badge';
+    // Shackle: light core inside a dark outline, so both legs stay visible
+    // on light and dark backgrounds (the stack handle behind it is dark)
+    shackle(badge);
+    badge.stroke({
+      color: LOCK_BADGE_FILL,
+      width: LOCK_BADGE_SHACKLE_OUTLINE,
+    });
+    shackle(badge);
+    badge.stroke({ color: LOCK_BADGE_STROKE, width: 2 });
+    // Body
+    badge
+      .roundRect(
+        cx - LOCK_BADGE_BODY_SIZE / 2,
+        bodyTop,
+        LOCK_BADGE_BODY_SIZE,
+        LOCK_BADGE_BODY_SIZE,
+        1.5,
+      )
+      .fill({ color: LOCK_BADGE_FILL })
+      .stroke({ color: LOCK_BADGE_STROKE, width: 1 });
+    // Keyhole
+    badge
+      .circle(cx, bodyTop + LOCK_BADGE_BODY_SIZE / 2, 1.4)
+      .fill({ color: LOCK_BADGE_STROKE });
+    return badge;
   }
 
   /**
@@ -288,6 +398,10 @@ export class VisualManager {
       sceneManager,
     );
     visual.addChild(shapeGraphic);
+
+    if (obj._locked) {
+      visual.addChild(this.createLockBadge(obj, shapeGraphic));
+    }
 
     // Position the visual
     visual.x = obj._pos.x;
@@ -759,6 +873,10 @@ export class VisualManager {
     );
     visual.addChild(shapeGraphic);
 
+    if (obj._locked) {
+      visual.addChild(this.createLockBadge(obj, shapeGraphic));
+    }
+
     // Object behaviors handle their own text rendering via ctx.createKindLabel()
 
     // Restore preserved position if requested (for transient states like drag/animation)
@@ -1151,6 +1269,14 @@ export class VisualManager {
     }
 
     return screenCoords;
+  }
+
+  /**
+   * Whether the hover/drag scale lerp is still running. It advances once per
+   * ticker frame, so how long it takes depends on frame rate.
+   */
+  isScaleAnimating(): boolean {
+    return this.hoverAnimationActive;
   }
 
   /**

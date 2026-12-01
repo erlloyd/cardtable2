@@ -1294,7 +1294,7 @@ describe('YjsActions - exhaustCards (M3.5-T2)', () => {
       expect(toTableObject(store.getObjectYMap(id2)!)?._pos.r).toBe(90);
     });
 
-    it('handles mix of exhausted and ready stacks', () => {
+    it('readies every stack when the selection is mixed', () => {
       const id1 = createObject(store, {
         kind: ObjectKind.Stack,
         pos: { x: 0, y: 0, r: 0 }, // Ready
@@ -1307,8 +1307,56 @@ describe('YjsActions - exhaustCards (M3.5-T2)', () => {
       const result = exhaustCards(store, [id1, id2]);
 
       expect(result).toEqual([id1, id2]);
-      expect(toTableObject(store.getObjectYMap(id1)!)?._pos.r).toBe(90); // Now exhausted
-      expect(toTableObject(store.getObjectYMap(id2)!)?._pos.r).toBe(0); // Now ready
+      expect(toTableObject(store.getObjectYMap(id1)!)?._pos.r).toBe(0);
+      expect(toTableObject(store.getObjectYMap(id2)!)?._pos.r).toBe(0);
+    });
+
+    it('exhausts every stack when all are ready', () => {
+      const id1 = createObject(store, {
+        kind: ObjectKind.Stack,
+        pos: { x: 0, y: 0, r: 0 },
+      });
+      const id2 = createObject(store, {
+        kind: ObjectKind.Stack,
+        pos: { x: 10, y: 10, r: 0 },
+      });
+
+      exhaustCards(store, [id1, id2]);
+
+      expect(toTableObject(store.getObjectYMap(id1)!)?._pos.r).toBe(90);
+      expect(toTableObject(store.getObjectYMap(id2)!)?._pos.r).toBe(90);
+    });
+
+    it('readies every stack when all are exhausted', () => {
+      const id1 = createObject(store, {
+        kind: ObjectKind.Stack,
+        pos: { x: 0, y: 0, r: 90 },
+      });
+      const id2 = createObject(store, {
+        kind: ObjectKind.Stack,
+        pos: { x: 10, y: 10, r: 90 },
+      });
+
+      exhaustCards(store, [id1, id2]);
+
+      expect(toTableObject(store.getObjectYMap(id1)!)?._pos.r).toBe(0);
+      expect(toTableObject(store.getObjectYMap(id2)!)?._pos.r).toBe(0);
+    });
+
+    it('ignores an exhausted non-stack when deciding the direction', () => {
+      const stackId = createObject(store, {
+        kind: ObjectKind.Stack,
+        pos: { x: 0, y: 0, r: 0 },
+      });
+      const tokenId = createObject(store, {
+        kind: ObjectKind.Token,
+        pos: { x: 10, y: 10, r: 90 },
+      });
+
+      exhaustCards(store, [stackId, tokenId]);
+
+      expect(toTableObject(store.getObjectYMap(stackId)!)?._pos.r).toBe(90);
+      expect(toTableObject(store.getObjectYMap(tokenId)!)?._pos.r).toBe(90);
     });
   });
 

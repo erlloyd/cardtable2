@@ -536,7 +536,7 @@ function normalizeRotation(r: number): number {
  * Refactored to work with Y.Maps directly - zero allocations.
  *
  * Exhausts (rotates 90°) or readies (rotates back to 0°) stack objects.
- * This is a toggle: exhausted stacks return to 0°, non-exhausted stacks rotate to 90°.
+ * If any selected stack is exhausted, all are readied (0°); otherwise all are exhausted (90°).
  * Only affects stacks - non-stack objects are silently skipped.
  *
  * @param store - YjsStore instance
@@ -554,34 +554,35 @@ export function exhaustCards(store: YjsStore, ids: string[]): string[] {
   const toggled: string[] = [];
 
   store.getDoc().transact(() => {
+    const stacks: {
+      id: string;
+      yMap: NonNullable<ReturnType<YjsStore['getObjectYMap']>>;
+    }[] = [];
     ids.forEach((id) => {
       const yMap = store.getObjectYMap(id);
       if (!yMap) {
         console.warn(`[exhaustCards] Object ${id} not found`);
         return;
       }
-
-      // Read properties directly from Y.Map
-      const kind = yMap.get('_kind');
-      const pos = yMap.get('_pos');
-
-      // Only exhaust stacks
-      if (kind === ObjectKind.Stack && pos) {
-        // Toggle: if exhausted (90°), ready to 0°, otherwise exhaust to 90°
-        const isExhausted =
-          Math.abs(pos.r - EXHAUST_ROTATION) < ROTATION_EPSILON;
-        const newRotation = normalizeRotation(
-          isExhausted ? 0 : EXHAUST_ROTATION,
-        );
-
-        // Update position directly on Y.Map - no conversion needed
-        yMap.set('_pos', {
-          ...pos,
-          r: newRotation,
-        });
-        toggled.push(id);
+      // Only exhaust stacks; silently skip non-stack objects
+      if (yMap.get('_kind') === ObjectKind.Stack && yMap.get('_pos')) {
+        stacks.push({ id, yMap });
       }
-      // Silently skip non-stack objects
+    });
+
+    // Any exhausted stack in the selection readies all; otherwise exhaust all
+    const anyExhausted = stacks.some(
+      ({ yMap }) =>
+        Math.abs((yMap.get('_pos')?.r ?? 0) - EXHAUST_ROTATION) <
+        ROTATION_EPSILON,
+    );
+    const newRotation = normalizeRotation(anyExhausted ? 0 : EXHAUST_ROTATION);
+
+    stacks.forEach(({ id, yMap }) => {
+      const pos = yMap.get('_pos');
+      if (!pos) return;
+      yMap.set('_pos', { ...pos, r: newRotation });
+      toggled.push(id);
     });
   });
 

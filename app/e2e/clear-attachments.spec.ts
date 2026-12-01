@@ -499,3 +499,59 @@ test.describe('Clear tokens, statuses and modifiers', () => {
     }
   });
 });
+
+test.describe('Token actions on a multi-selection', () => {
+  const DAMAGE_2: StackMeta = { attachments: { tokens: { damage: 2 } } };
+  const NO_TOKENS: StackMeta = { note: 'none' };
+
+  async function seedTwo(
+    page: Page,
+    tableId: string,
+    metaA: StackMeta,
+    metaB: StackMeta,
+  ): Promise<void> {
+    await bindTestgameTable(page, tableId);
+    await seedStack(page, STACK_A, POS_A, metaA, '000001');
+    await seedStack(page, STACK_B, POS_B, metaB, '000002');
+    await selectStacks(page, [POS_A, POS_B]);
+  }
+
+  const damageOf = async (page: Page, id: string) =>
+    (await readAttachments(page, id))?.tokens?.damage;
+
+  test('Cmd+1 adds a damage to both stacks, Shift+1 removes one from each that has it', async ({
+    page,
+  }, testInfo) => {
+    await seedTwo(
+      page,
+      `multi-add-${testInfo.testId.replace(/[^a-z0-9]/gi, '-')}`,
+      DAMAGE_2,
+      NO_TOKENS,
+    );
+
+    await page.keyboard.press('ControlOrMeta+Digit1');
+    await expect.poll(() => damageOf(page, STACK_A)).toBe(3);
+    expect(await damageOf(page, STACK_B)).toBe(1);
+
+    await page.keyboard.press('Shift+Digit1');
+    await expect.poll(() => damageOf(page, STACK_A)).toBe(2);
+    expect(await damageOf(page, STACK_B)).toBeUndefined();
+    expect((await readMeta(page, STACK_B))?.note).toBe('none');
+  });
+
+  test('Shift+1 removes from the stack with damage and creates none on the stack without', async ({
+    page,
+  }, testInfo) => {
+    await seedTwo(
+      page,
+      `multi-remove-${testInfo.testId.replace(/[^a-z0-9]/gi, '-')}`,
+      DAMAGE_2,
+      NO_TOKENS,
+    );
+
+    await page.keyboard.press('Shift+Digit1');
+
+    await expect.poll(() => damageOf(page, STACK_A)).toBe(1);
+    expect(await readMeta(page, STACK_B)).toEqual(NO_TOKENS);
+  });
+});

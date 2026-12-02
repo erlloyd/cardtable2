@@ -30,6 +30,8 @@ describe('loadScenarioContent', () => {
       metadata: new Map(),
       setGameAssets: vi.fn(),
       setObject: vi.fn(),
+      getDoc: () => ({ transact: (fn: () => void) => fn() }),
+      clearUndoHistory: vi.fn(),
     } as unknown as YjsStore;
 
     // Mock LoadedContent

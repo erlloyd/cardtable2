@@ -31,6 +31,7 @@
  */
 
 import type { YjsStore } from '../../store/YjsStore';
+import { UNTRACKED_ORIGIN } from '../../store/undo';
 import { createObject, type CreateObjectOptions } from '../../store/YjsActions';
 import { ObjectKind, toCardEntries } from '@cardtable2/shared';
 
@@ -157,7 +158,7 @@ export function applySeed(store: YjsStore, seedName: string): ApplySeedResult {
       const id = createObject(store, options);
       createdIds.push(id);
     }
-  });
+  }, UNTRACKED_ORIGIN);
   return { applied: true, createdIds };
 }
 

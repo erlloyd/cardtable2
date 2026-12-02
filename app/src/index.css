@@ -176,12 +176,14 @@ h1 {
 }
 
 .command-palette-trigger,
-.settings-button {
+.settings-button,
+.undo-redo-button {
   background-color: rgba(79, 70, 229, 0.9);
 }
 
 .command-palette-trigger:hover,
-.settings-button:hover {
+.settings-button:hover,
+.undo-redo-button:hover:not(:disabled) {
   background-color: rgba(79, 70, 229, 1);
 }
 

@@ -146,23 +146,24 @@ export function GlobalMenuBar({
     <div className="global-menu-bar">
       <button
         type="button"
-        className="global-menu-button"
+        className="global-menu-button undo-redo-button"
         onClick={() => runAction('undo')}
         disabled={!canUndo}
         aria-label="Undo"
         title="Undo"
       >
-        <span className="button-icon">↩️</span>
+        {/* U+FE0E forces the plain-text glyph so it renders white, not as colour emoji. */}
+        <span className="button-icon">{'↩︎'}</span>
       </button>
       <button
         type="button"
-        className="global-menu-button"
+        className="global-menu-button undo-redo-button"
         onClick={() => runAction('redo')}
         disabled={!canRedo}
         aria-label="Redo"
         title="Redo"
       >
-        <span className="button-icon">↪️</span>
+        <span className="button-icon">{'↪︎'}</span>
       </button>
 
       {/* Command Palette Button */}

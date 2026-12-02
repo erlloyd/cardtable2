@@ -567,6 +567,48 @@ describe('undo - multiplayer (two docs, provider-origin sync)', () => {
     });
   });
 
+  it('M10 A undoes a delete while B concurrently moved it: object not resurrected position-less, undo is inapplicable', () => {
+    const pa = new YjsStore('pa');
+    const pb = new YjsStore('pb');
+    const plink = new Link(pa, pb);
+    const id = seeded(pa, () => makeStack(pa, ['a'], 0, 0));
+    plink.paused = true;
+    pa.deleteObject(id);
+    moveObjects(pb, [{ id, pos: pos(999, 0) }]);
+    plink.flush();
+    plink.paused = false;
+    expect(pb.getObjectYMap(id)).toBeUndefined();
+
+    expect(pa.undo()).toBe(false);
+    expect(pa.getObjectYMap(id)).toBeUndefined();
+    expect(pb.getObjectYMap(id)).toBeUndefined();
+    expect(pa.canUndo()).toBe(false);
+    expect(pa.canRedo()).toBe(false);
+  });
+
+  it('M10b conflicted delete-step also leaves its other deletions undone-then-reverted', () => {
+    const pa = new YjsStore('pa');
+    const pb = new YjsStore('pb');
+    const plink = new Link(pa, pb);
+    const [x, y] = seeded(pa, () => [
+      makeStack(pa, ['x']),
+      makeStack(pa, ['y']),
+    ]);
+    plink.paused = true;
+    pa.beginUndoGroup();
+    pa.deleteObject(x);
+    pa.deleteObject(y);
+    pa.endUndoGroup();
+    moveObjects(pb, [{ id: x, pos: pos(999, 0) }]);
+    plink.flush();
+    plink.paused = false;
+
+    expect(pa.undo()).toBe(false);
+    expect(pa.getObjectYMap(x)).toBeUndefined();
+    expect(pa.getObjectYMap(y)).toBeUndefined();
+    expect(pb.getObjectYMap(y)).toBeUndefined();
+  });
+
   it('M12 redo after peer edit: A moves, A undoes, B moves, A redo -> no-op (B kept)', () => {
     const id = seeded(a, () => makeStack(a, ['a'], 0, 0));
     moveObjects(a, [{ id, pos: pos(100, 0) }]);

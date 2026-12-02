@@ -101,7 +101,7 @@ test.describe('Undo dropped by a peer change (ct-thd.3.4)', () => {
 
     await expect(
       pageA
-        .getByRole('alert')
+        .getByRole('status')
         .filter({ hasText: "Can't undo - another player changed that." }),
     ).toBeVisible();
     expect(await cardX(pageA)).toBe(bSpot);

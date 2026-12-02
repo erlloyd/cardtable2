@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import type { IRendererAdapter } from '../renderer/IRendererAdapter';
 import type { YjsStore, ObjectChanges } from '../store/YjsStore';
 import { toTableObject } from '../store/YjsStore';
+import { getSelectedObjectIds } from '../store/YjsSelectors';
 
 /**
  * Hook for synchronizing store changes to renderer (M3.6-T5)
@@ -72,6 +73,22 @@ export function useStoreSync(
             obj: toTableObject(yMap),
           })),
         });
+      }
+
+      // The action handle is positioned from renderer-computed screen coords, which
+      // are only pushed on selection/pan/zoom/drag-end. A store move of a selected
+      // object (undo/redo, remote peer) must refresh them or the handle goes stale.
+      if (changes.updated.length > 0) {
+        const selectedIds = getSelectedObjectIds(store);
+        if (
+          selectedIds.length > 0 &&
+          changes.updated.some(({ id }) => selectedIds.includes(id))
+        ) {
+          renderer.sendMessage({
+            type: 'request-screen-coords',
+            ids: selectedIds,
+          });
+        }
       }
 
       // Forward removed objects (batched)

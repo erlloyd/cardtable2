@@ -19,6 +19,8 @@ describe('useStoreSync', () => {
   let mockRenderer: IRendererAdapter;
   let mockStore: Partial<YjsStore> & {
     onObjectsChange: Mock;
+    getActorId: Mock;
+    forEachObject: Mock;
   };
   let changeCallback: (changes: ObjectChanges) => void;
 
@@ -38,7 +40,60 @@ describe('useStoreSync', () => {
         changeCallback = callback;
         return vi.fn(); // unsubscribe
       }),
+      getActorId: vi.fn(() => 'me'),
+      forEachObject: vi.fn(),
     };
+  });
+
+  function updatedChange(id: string): ObjectChanges {
+    const doc = new Y.Doc();
+    const yMap = new Y.Map() as TableObjectYMap;
+    doc.getMap('test').set(id, yMap);
+    yMap.set('_kind', 'stack');
+    return { added: [], updated: [{ id, yMap }], removed: [] };
+  }
+
+  function selectedByMe(ids: string[]): void {
+    mockStore.forEachObject.mockImplementation(
+      (cb: (yMap: { get: (k: string) => string }, id: string) => void) => {
+        ids.forEach((id) => cb({ get: () => 'me' }, id));
+      },
+    );
+  }
+
+  it('re-requests screen coords when a selected object is updated', () => {
+    renderHook(() =>
+      useStoreSync(mockRenderer, mockStore as unknown as YjsStore, true),
+    );
+    selectedByMe(['obj1']);
+
+    changeCallback(updatedChange('obj1'));
+
+    const calls = (mockRenderer.sendMessage as unknown as MockInstance).mock
+      .calls;
+    expect(calls.map((c) => (c[0] as { type: string }).type)).toEqual([
+      'objects-updated',
+      'request-screen-coords',
+    ]);
+    expect(calls[1][0]).toEqual({
+      type: 'request-screen-coords',
+      ids: ['obj1'],
+    });
+  });
+
+  it('does not request screen coords when the updated object is not selected', () => {
+    renderHook(() =>
+      useStoreSync(mockRenderer, mockStore as unknown as YjsStore, true),
+    );
+    selectedByMe(['other']);
+
+    changeCallback(updatedChange('obj1'));
+
+    expect(
+      mockRenderer.sendMessage as unknown as MockInstance,
+    ).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'request-screen-coords' }),
+    );
   });
 
   it('does nothing when renderer is null', () => {

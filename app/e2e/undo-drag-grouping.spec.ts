@@ -233,6 +233,22 @@ test('dragging an attached card off its parent is one undo step', async ({
       { timeout: 5000 },
     )
     .toBeNull();
+  // The detach lands when the drag starts; the drop position is written when
+  // the renderer's drag-ended message is handled, which lags the pointer-up
+  // under load. Undo before it lands splits the gesture, so wait for the drop.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          (id) =>
+            (globalThis as unknown as PageGlobals)
+              .__TEST_STORE__!.getAllObjects()
+              .get(id)!._pos.x,
+          ids.child,
+        ),
+      { timeout: 5000 },
+    )
+    .toBe(grab.pos.x + DRAG_DX);
 
   await page.evaluate(() =>
     (globalThis as unknown as PageGlobals).__TEST_STORE__!.undo(),

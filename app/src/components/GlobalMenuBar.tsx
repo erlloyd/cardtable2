@@ -1,4 +1,11 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   Menu,
   MenuButton,
@@ -7,8 +14,16 @@ import {
   Transition,
 } from '@headlessui/react';
 import { isTouchDevice } from '../utils/detectTouch';
+import { ActionRegistry } from '../actions/ActionRegistry';
+import { isTypingTarget } from '../actions/KeyboardManager';
+import type { ActionContext } from '../actions/types';
+
+const isMacPlatform = () =>
+  /Mac|iPhone|iPad|iPod/.test(globalThis.navigator.platform);
 
 export interface GlobalMenuBarProps {
+  /** Context the undo/redo buttons run their actions with; null until the store is ready */
+  actionContext?: ActionContext | null;
   interactionMode: 'pan' | 'select';
   onInteractionModeChange: (mode: 'pan' | 'select') => void;
   onCommandPaletteOpen: () => void;
@@ -26,6 +41,7 @@ export interface GlobalMenuBarProps {
  * - Keyboard shortcuts: V (select mode), Space (temporary pan)
  */
 export function GlobalMenuBar({
+  actionContext = null,
   interactionMode,
   onInteractionModeChange,
   onCommandPaletteOpen,
@@ -38,14 +54,48 @@ export function GlobalMenuBar({
   const previousModeRef = useRef<'pan' | 'select'>(interactionMode);
   const [isTouch] = useState(isTouchDevice());
 
+  const store = actionContext?.store ?? null;
+  const subscribeUndoState = useCallback(
+    (onChange: () => void) => store?.onUndoStateChange(onChange) ?? (() => {}),
+    [store],
+  );
+  const canUndo = useSyncExternalStore(
+    subscribeUndoState,
+    () => store?.canUndo() ?? false,
+  );
+  const canRedo = useSyncExternalStore(
+    subscribeUndoState,
+    () => store?.canRedo() ?? false,
+  );
+
+  const runAction = (actionId: string) => {
+    if (!actionContext) return;
+    ActionRegistry.getInstance()
+      .execute(actionId, actionContext)
+      .catch((error: unknown) => {
+        console.error(`[GlobalMenuBar] ${actionId} failed`, error);
+      });
+  };
+
   // Keyboard shortcuts: V key and Space hold. Effect events read the latest
   // props so the window listeners are registered once.
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     // Ignore if typing in an input
+    if (isTypingTarget(event.target)) {
+      return;
+    }
+
+    // Ctrl+Y: redo alias off-Mac (Cmd+Shift+Z is the registered shortcut)
     if (
-      event.target instanceof HTMLInputElement ||
-      event.target instanceof HTMLTextAreaElement
+      event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      (event.key === 'y' || event.key === 'Y') &&
+      !isMacPlatform()
     ) {
+      event.preventDefault();
+      if (canRedo) runAction('redo');
       return;
     }
 
@@ -92,6 +142,28 @@ export function GlobalMenuBar({
 
   return (
     <div className="global-menu-bar">
+      <button
+        type="button"
+        className="global-menu-button undo-redo-button"
+        onClick={() => runAction('undo')}
+        disabled={!canUndo}
+        aria-label="Undo"
+        title="Undo"
+      >
+        {/* U+FE0E forces the plain-text glyph so it renders white, not as colour emoji. */}
+        <span className="button-icon">{'↩︎'}</span>
+      </button>
+      <button
+        type="button"
+        className="global-menu-button undo-redo-button"
+        onClick={() => runAction('redo')}
+        disabled={!canRedo}
+        aria-label="Redo"
+        title="Redo"
+      >
+        <span className="button-icon">{'↪︎'}</span>
+      </button>
+
       {/* Command Palette Button */}
       <button
         type="button"

@@ -149,4 +149,80 @@ test.describe('Undo / redo shortcuts', () => {
     expect(await cardPos(page)).toEqual(original);
     expect(await selectedBy()).toBe(actorId);
   });
+
+  test('selection action handle follows the card back after undo and again after redo', async ({
+    page,
+  }) => {
+    await openSeededTable(page);
+    const handle = page.getByTestId('action-handle');
+    const handleCenter = async (): Promise<Point> => {
+      const box = await handle.boundingBox();
+      if (!box) throw new Error('action handle not visible');
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+
+    const world = await cardWorldPos(page);
+    const original = await cardPos(page);
+
+    await page.evaluate(async (pt) => {
+      const g = globalThis as unknown as PageGlobals;
+      g.__ctTest!.click(pt);
+    }, world);
+    await expect(handle).toBeVisible();
+    const initial = await handleCenter();
+
+    await page.evaluate(async (from) => {
+      const g = globalThis as unknown as PageGlobals;
+      await g.__ctTest!.drag(from, { x: from.x + 300, y: from.y });
+    }, world);
+    await expect
+      .poll(async () => (await cardPos(page)).x)
+      .toBeGreaterThan(original.x + 250);
+    await expect
+      .poll(async () => (await handleCenter()).x)
+      .toBeGreaterThan(initial.x + 100);
+    const dragged = await handleCenter();
+
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => cardPos(page)).toEqual(original);
+    await expect
+      .poll(async () => Math.abs((await handleCenter()).x - initial.x))
+      .toBeLessThan(3);
+    expect(Math.abs((await handleCenter()).y - initial.y)).toBeLessThan(3);
+
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect
+      .poll(async () => Math.abs((await handleCenter()).x - dragged.x))
+      .toBeLessThan(3);
+  });
+
+  test('Undo and Redo buttons track availability and run the actions', async ({
+    page,
+  }) => {
+    await openSeededTable(page);
+    const undoButton = page.getByRole('button', { name: 'Undo' });
+    const redoButton = page.getByRole('button', { name: 'Redo' });
+
+    await expect(undoButton).toBeDisabled();
+    await expect(redoButton).toBeDisabled();
+
+    const world = await cardWorldPos(page);
+    const original = await cardPos(page);
+    await page.evaluate(async (from) => {
+      const g = globalThis as unknown as PageGlobals;
+      await g.__ctTest!.drag(from, { x: from.x + 300, y: from.y });
+    }, world);
+    await expect
+      .poll(async () => (await cardPos(page)).x)
+      .toBeGreaterThan(original.x + 250);
+    const dropped = await cardPos(page);
+
+    await expect(undoButton).toBeEnabled();
+    await undoButton.click();
+    await expect.poll(() => cardPos(page)).toEqual(original);
+    await expect(redoButton).toBeEnabled();
+
+    await redoButton.click();
+    await expect.poll(() => cardPos(page)).toEqual(dropped);
+  });
 });

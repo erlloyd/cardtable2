@@ -99,6 +99,9 @@ vi.mock('../../store/YjsStore', () => {
       canRedo() {
         return false;
       }
+      onUndoStateChange(_callback: () => void) {
+        return () => {};
+      }
     },
   };
 });

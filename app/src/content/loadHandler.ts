@@ -408,7 +408,7 @@ async function runProviderLoadable(
  * position and assigns top-of-stack sort keys so newly imported objects sit
  * above whatever's already on the table.
  */
-function addObjectsAt(
+export function addObjectsAt(
   store: YjsStore,
   objects: Map<string, TableObject>,
   origin: { x: number; y: number },
@@ -417,19 +417,22 @@ function addObjectsAt(
   const baseNum = parseInt(baseSortKey, 10);
   let offset = 0;
 
-  for (const [id, obj] of objects) {
-    const next: TableObject = {
-      ...obj,
-      _pos: {
-        x: obj._pos.x + origin.x,
-        y: obj._pos.y + origin.y,
-        r: obj._pos.r,
-      },
-      _sortKey: String(baseNum + offset).padStart(6, '0'),
-    };
-    offset++;
-    store.setObject(id, next);
-  }
+  // One transaction: the whole import is a single undo step.
+  store.getDoc().transact(() => {
+    for (const [id, obj] of objects) {
+      const next: TableObject = {
+        ...obj,
+        _pos: {
+          x: obj._pos.x + origin.x,
+          y: obj._pos.y + origin.y,
+          r: obj._pos.r,
+        },
+        _sortKey: String(baseNum + offset).padStart(6, '0'),
+      };
+      offset++;
+      store.setObject(id, next);
+    }
+  });
 }
 
 /**

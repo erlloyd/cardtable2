@@ -533,26 +533,29 @@ export const HandPanel = forwardRef<HTMLDivElement, HandPanelProps>(
           y: phantomDragFeedback?.worldY ?? 0,
         };
 
-        const newStackId = moveCardToBoard(
-          store,
-          current.handId,
-          current.cardIndex,
-          { x: pos.x, y: pos.y, r: 0 },
-          true,
-        );
+        // One transaction: place + merge is a single undo step
+        store.getDoc().transact(() => {
+          const newStackId = moveCardToBoard(
+            store,
+            current.handId,
+            current.cardIndex,
+            { x: pos.x, y: pos.y, r: 0 },
+            true,
+          );
 
-        // If dropping on a stack target, merge
-        if (newStackId && phantomDragFeedback?.stackTargetId) {
-          try {
-            stackObjects(
-              store,
-              [newStackId],
-              phantomDragFeedback.stackTargetId,
-            );
-          } catch (err) {
-            console.error('[HandPanel] Stack merge failed:', err);
+          // If dropping on a stack target, merge
+          if (newStackId && phantomDragFeedback?.stackTargetId) {
+            try {
+              stackObjects(
+                store,
+                [newStackId],
+                phantomDragFeedback.stackTargetId,
+              );
+            } catch (err) {
+              console.error('[HandPanel] Stack merge failed:', err);
+            }
           }
-        }
+        });
       }
     });
 

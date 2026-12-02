@@ -170,13 +170,20 @@ h1 {
   transform: translateY(0);
 }
 
+.global-menu-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .command-palette-trigger,
-.settings-button {
+.settings-button,
+.undo-redo-button {
   background-color: rgba(79, 70, 229, 0.9);
 }
 
 .command-palette-trigger:hover,
-.settings-button:hover {
+.settings-button:hover,
+.undo-redo-button:hover:not(:disabled) {
   background-color: rgba(79, 70, 229, 1);
 }
 

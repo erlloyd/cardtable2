@@ -933,3 +933,52 @@ describe('lock-object / unlock-object actions', () => {
     }
   });
 });
+
+describe('undo / redo actions', () => {
+  let store: YjsStore;
+
+  function action(id: string) {
+    const a = ActionRegistry.getInstance().getAction(id);
+    if (!a) throw new Error(`${id} not registered`);
+    return a;
+  }
+
+  beforeEach(() => {
+    ActionRegistry.getInstance().clear();
+    registerDefaultActions();
+    store = new YjsStore('test-undo-actions');
+  });
+
+  afterEach(() => {
+    ActionRegistry.getInstance().clear();
+    vi.restoreAllMocks();
+  });
+
+  it('registers Cmd+Z and Cmd+Shift+Z shortcuts', () => {
+    expect(action('undo').shortcut).toBe('Cmd+Z');
+    expect(action('redo').shortcut).toBe('Cmd+Shift+Z');
+  });
+
+  it('isAvailable follows canUndo/canRedo with no selection', () => {
+    const ctx = makeContext({ store });
+    expect(action('undo').isAvailable(ctx)).toBe(false);
+    expect(action('redo').isAvailable(ctx)).toBe(false);
+
+    const id = createObject(store, {
+      kind: ObjectKind.Stack,
+      pos: { x: 0, y: 0, r: 0 },
+      cards: toCardEntries(['a']),
+      faceUp: false,
+    });
+    expect(action('undo').isAvailable(ctx)).toBe(true);
+    expect(action('redo').isAvailable(ctx)).toBe(false);
+
+    void action('undo').execute(ctx);
+    expect(store.getObjectYMap(id)).toBeUndefined();
+    expect(action('undo').isAvailable(ctx)).toBe(false);
+    expect(action('redo').isAvailable(ctx)).toBe(true);
+
+    void action('redo').execute(ctx);
+    expect(store.getObjectYMap(id)).toBeDefined();
+  });
+});

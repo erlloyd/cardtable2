@@ -13,7 +13,7 @@ import type {
 import { throttle, AWARENESS_UPDATE_INTERVAL_MS } from '../utils/throttle';
 import { newId } from '../utils/newId';
 import { runMigrations } from './migrations';
-import { UNTRACKED_ORIGIN } from './undo';
+import { UNTRACKED_ORIGIN, REQUIRED_OBJECT_KEYS } from './undo';
 import type { TableObjectYMap } from './types';
 import { toTableObject } from './types';
 import type { GameAssets } from '../content';
@@ -627,12 +627,45 @@ export class YjsStore {
     if (!top) return false;
     const older = stack.splice(0);
     stack.push(top);
-    const applied = this.undoManager.undo() !== null;
+    const restoredIds = new Set<string>();
+    this.undoManager.once('stack-item-popped', ({ changedParentTypes }) => {
+      for (const [type, events] of changedParentTypes) {
+        const changed: unknown = type;
+        if (changed !== this.objects) continue;
+        for (const event of events) {
+          if (!(event instanceof Y.YMapEvent)) continue;
+          for (const key of event.keysChanged) restoredIds.add(String(key));
+        }
+      }
+    });
+    let applied = this.undoManager.undo() !== null;
+    if (applied && this.hasPartialObject(restoredIds)) {
+      // A peer wrote a key of a deleted object after the delete, so Yjs
+      // restored it without that key. Roll the whole step back (redo re-deletes
+      // everything it restored) and drop it, like any other peer conflict.
+      this.undoManager.redo();
+      this.undoManager.undoStack.pop();
+      this.undoManager.redoStack.pop();
+      applied = false;
+    }
     stack.unshift(...older);
     // The manager's own events fire while the older steps are detached, so
     // subscribers reading canUndo() there see a stale answer; notify again now.
     for (const callback of this.undoStateCallbacks) callback();
     return applied;
+  }
+
+  private hasPartialObject(ids: Set<string>): boolean {
+    for (const id of ids) {
+      const yMap = this.objects.get(id);
+      if (
+        yMap &&
+        REQUIRED_OBJECT_KEYS.some((key) => yMap.get(key) === undefined)
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   redo(): boolean {

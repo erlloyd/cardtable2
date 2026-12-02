@@ -57,11 +57,14 @@ export function registerHandActions(registry: ActionRegistry): () => void {
       'Move the top card (or N cards, if a number was typed first) of selected stack(s) to your hand',
     isAvailable: hasSelectedStacks,
     execute: (ctx) => {
-      const handId = resolveHandId(ctx);
-      const count = ctx.numericPrefix ?? 1;
-      drawFromSelectedStacks(ctx, (stackId) =>
-        drawCardsToHand(ctx.store, stackId, count, handId),
-      );
+      // One transaction: auto-creating the first hand joins the draw's undo step
+      ctx.store.getDoc().transact(() => {
+        const handId = resolveHandId(ctx);
+        const count = ctx.numericPrefix ?? 1;
+        drawFromSelectedStacks(ctx, (stackId) =>
+          drawCardsToHand(ctx.store, stackId, count, handId),
+        );
+      });
     },
   });
 
@@ -93,10 +96,12 @@ export function registerHandActions(registry: ActionRegistry): () => void {
     description: 'Move every card of selected stack(s) to your hand',
     isAvailable: hasSelectedStacks,
     execute: (ctx) => {
-      const handId = resolveHandId(ctx);
-      drawFromSelectedStacks(ctx, (stackId, size) =>
-        drawCardsToHand(ctx.store, stackId, size, handId),
-      );
+      ctx.store.getDoc().transact(() => {
+        const handId = resolveHandId(ctx);
+        drawFromSelectedStacks(ctx, (stackId, size) =>
+          drawCardsToHand(ctx.store, stackId, size, handId),
+        );
+      });
     },
   });
 

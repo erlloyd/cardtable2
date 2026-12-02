@@ -55,7 +55,9 @@ function createGameAssets(overrides?: Partial<GameAssets>): GameAssets {
  * Create a mock YMap that stores key-value pairs in a plain Map
  */
 function createMockYMap(initial?: Record<string, unknown>) {
-  const data = new Map<string, unknown>(initial ? Object.entries(initial) : []);
+  const data = new Map<string, unknown>(
+    Object.entries({ _kind: 'stack', ...initial }),
+  );
   return {
     get: vi.fn((key: string) => data.get(key)),
     set: vi.fn((key: string, value: unknown) => data.set(key, value)),
@@ -246,7 +248,7 @@ describe('attachmentActions', () => {
       expect(action.isAvailable(context)).toBe(true);
     });
 
-    it('add token should not be available when multiple objects selected', () => {
+    it('add token should be available when multiple stacks selected', () => {
       const gameAssets = createGameAssets();
       registerAttachmentActions(registry, gameAssets);
 
@@ -255,7 +257,7 @@ describe('attachmentActions', () => {
       context.selection.ids = ['stack-1', 'stack-2'];
 
       const action = registry.getAction('add-token-damage')!;
-      expect(action.isAvailable(context)).toBe(false);
+      expect(action.isAvailable(context)).toBe(true);
     });
 
     it('add token should not be available when non-stack selected', () => {
@@ -855,6 +857,200 @@ describe('attachmentActions', () => {
 
       expect(yMaps.get('a')!.set).not.toHaveBeenCalled();
       expect(yMaps.get('b')!.set).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('set-tokens action', () => {
+    it('is registered only when tokenTypes is non-empty', () => {
+      registerAttachmentActions(registry, createGameAssets());
+      expect(registry.getAction('set-tokens')).toBeDefined();
+
+      registerAttachmentActions(registry, createGameAssets({ tokenTypes: {} }));
+      expect(registry.getAction('set-tokens')).toBeUndefined();
+    });
+
+    it('is unregistered on re-register and on null assets', () => {
+      registerAttachmentActions(registry, createGameAssets());
+      registerAttachmentActions(
+        registry,
+        createGameAssets({ tokenTypes: undefined }),
+      );
+      expect(registry.getAction('set-tokens')).toBeUndefined();
+
+      registerAttachmentActions(registry, createGameAssets());
+      registerAttachmentActions(registry, null);
+      expect(registry.getAction('set-tokens')).toBeUndefined();
+    });
+
+    it('is available only for one stack with the opener present', () => {
+      registerAttachmentActions(registry, createGameAssets());
+      const action = registry.getAction('set-tokens')!;
+      const { context } = createMockContext();
+
+      expect(action.isAvailable(context)).toBe(false);
+
+      context.onOpenSetTokensDialog = vi.fn();
+      expect(action.isAvailable(context)).toBe(true);
+
+      context.selection.count = 2;
+      context.selection.ids = ['a', 'b'];
+      expect(action.isAvailable(context)).toBe(false);
+
+      context.selection.count = 1;
+      context.selection.hasStacks = false;
+      expect(action.isAvailable(context)).toBe(false);
+    });
+
+    it('execute calls the opener with the selected id', () => {
+      registerAttachmentActions(registry, createGameAssets());
+      const { context } = createMockContext();
+      const opener = vi.fn();
+      context.onOpenSetTokensDialog = opener;
+
+      void registry.getAction('set-tokens')!.execute(context);
+
+      expect(opener).toHaveBeenCalledWith('stack-1');
+    });
+  });
+
+  describe('multi-selection', () => {
+    function createMulti(metas: Record<string, unknown>) {
+      const yMaps = new Map<string, ReturnType<typeof createMockYMap>>();
+      for (const [id, meta] of Object.entries(metas)) {
+        yMaps.set(id, createMockYMap({ _meta: meta }));
+      }
+      const transactFn = vi.fn((fn: () => void) => fn());
+      const ids = Object.keys(metas);
+      const context: ActionContext = {
+        store: {
+          getAllObjects: vi.fn(() => new Map()),
+          getObject: vi.fn(),
+          getObjectYMap: vi.fn((id: string) => yMaps.get(id)),
+          getDoc: vi.fn(() => ({ transact: transactFn })),
+        } as unknown as YjsStore,
+        selection: {
+          ids,
+          yMaps: [],
+          count: ids.length,
+          hasStacks: true,
+          hasTokens: false,
+          hasCounters: false,
+          hasMixed: false,
+          allLocked: false,
+          allUnlocked: true,
+          canAct: true,
+        },
+        actorId: 'test-actor',
+      };
+      return { context, yMaps, transactFn };
+    }
+
+    const attachmentsOf = (
+      yMap: ReturnType<typeof createMockYMap>,
+    ): AttachmentData =>
+      (yMap.get('_meta') as { attachments: AttachmentData }).attachments;
+
+    beforeEach(() => {
+      registerAttachmentActions(registry, createGameAssets());
+    });
+
+    it('add token increments every selected stack in one transaction', () => {
+      const { context, yMaps, transactFn } = createMulti({
+        a: { attachments: { tokens: { damage: 2 } } },
+        b: {},
+      });
+
+      void registry.getAction('add-token-damage')!.execute(context);
+
+      expect(attachmentsOf(yMaps.get('a')!).tokens).toEqual({ damage: 3 });
+      expect(attachmentsOf(yMaps.get('b')!).tokens).toEqual({ damage: 1 });
+      expect(transactFn).toHaveBeenCalledTimes(1);
+    });
+
+    it('remove token decrements only stacks that have it and creates nothing', () => {
+      const { context, yMaps, transactFn } = createMulti({
+        a: { attachments: { tokens: { damage: 2 } } },
+        b: {},
+      });
+
+      const action = registry.getAction('remove-token-damage')!;
+      expect(action.isAvailable(context)).toBe(true);
+      void action.execute(context);
+
+      expect(attachmentsOf(yMaps.get('a')!).tokens).toEqual({ damage: 1 });
+      expect(yMaps.get('b')!.set).not.toHaveBeenCalled();
+      expect(transactFn).toHaveBeenCalledTimes(1);
+    });
+
+    it('remove token deletes the key at 1 and is unavailable when no stack has it', () => {
+      const { context, yMaps } = createMulti({
+        a: { attachments: { tokens: { damage: 1 } } },
+        b: { attachments: { tokens: { threat: 4 } } },
+      });
+      const action = registry.getAction('remove-token-damage')!;
+      void action.execute(context);
+      expect(attachmentsOf(yMaps.get('a')!).tokens).toEqual({});
+      expect(attachmentsOf(yMaps.get('b')!).tokens).toEqual({ threat: 4 });
+
+      expect(action.isAvailable(context)).toBe(false);
+    });
+
+    it('non-stack objects in the selection are ignored', () => {
+      const { context, yMaps } = createMulti({ a: {}, zone: {} });
+      yMaps.get('zone')!.set('_kind', 'zone');
+
+      void registry.getAction('add-token-damage')!.execute(context);
+
+      expect(attachmentsOf(yMaps.get('a')!).tokens).toEqual({ damage: 1 });
+      expect(yMaps.get('zone')!.get('_meta')).toEqual({});
+    });
+
+    it('countable status adds to all; non-countable adds only where absent', () => {
+      const { context, yMaps } = createMulti({
+        a: { attachments: { status: { stunned: 1, confused: 1 } } },
+        b: {},
+      });
+
+      void registry.getAction('add-status-confused')!.execute(context);
+      expect(attachmentsOf(yMaps.get('a')!).status?.confused).toBe(2);
+      expect(attachmentsOf(yMaps.get('b')!).status?.confused).toBe(1);
+
+      const stunned = registry.getAction('add-status-stunned')!;
+      expect(stunned.isAvailable(context)).toBe(true);
+      void stunned.execute(context);
+      expect(attachmentsOf(yMaps.get('a')!).status?.stunned).toBe(1);
+      expect(attachmentsOf(yMaps.get('b')!).status?.stunned).toBe(1);
+      expect(stunned.isAvailable(context)).toBe(false);
+    });
+
+    it('remove status applies only to stacks that have it', () => {
+      const { context, yMaps } = createMulti({
+        a: { attachments: { status: { confused: 2 } } },
+        b: { attachments: { status: { stunned: 1 } } },
+      });
+
+      const action = registry.getAction('remove-status-confused')!;
+      expect(action.isAvailable(context)).toBe(true);
+      void action.execute(context);
+
+      expect(attachmentsOf(yMaps.get('a')!).status).toEqual({ confused: 1 });
+      expect(yMaps.get('b')!.set).not.toHaveBeenCalled();
+    });
+
+    it('modifier plus and minus apply to every selected stack', () => {
+      const { context, yMaps } = createMulti({
+        a: { attachments: { modifiers: { ATK: 1 } } },
+        b: {},
+      });
+
+      void registry.getAction('modify-atk-plus')!.execute(context);
+      expect(attachmentsOf(yMaps.get('a')!).modifiers).toEqual({ ATK: 2 });
+      expect(attachmentsOf(yMaps.get('b')!).modifiers).toEqual({ ATK: 1 });
+
+      void registry.getAction('modify-atk-minus')!.execute(context);
+      void registry.getAction('modify-atk-minus')!.execute(context);
+      expect(attachmentsOf(yMaps.get('a')!).modifiers).toEqual({});
+      expect(attachmentsOf(yMaps.get('b')!).modifiers).toEqual({ ATK: -1 });
     });
   });
 });

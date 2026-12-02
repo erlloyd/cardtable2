@@ -628,24 +628,36 @@ export class YjsStore {
     const older = stack.splice(0);
     stack.push(top);
     const restoredIds = new Set<string>();
-    this.undoManager.once('stack-item-popped', ({ changedParentTypes }) => {
+    const onPopped = ({
+      changedParentTypes,
+    }: {
+      changedParentTypes: Map<unknown, unknown[]>;
+    }) => {
       for (const [type, events] of changedParentTypes) {
-        const changed: unknown = type;
-        if (changed !== this.objects) continue;
+        if (type !== this.objects) continue;
         for (const event of events) {
           if (!(event instanceof Y.YMapEvent)) continue;
           for (const key of event.keysChanged) restoredIds.add(String(key));
         }
       }
-    });
-    let applied = this.undoManager.undo() !== null;
+    };
+    const redoDepth = this.undoManager.redoStack.length;
+    let applied = false;
+    this.undoManager.on('stack-item-popped', onPopped);
+    try {
+      applied = this.undoManager.undo() !== null;
+    } finally {
+      this.undoManager.off('stack-item-popped', onPopped);
+    }
     if (applied && this.hasPartialObject(restoredIds)) {
       // A peer wrote a key of a deleted object after the delete, so Yjs
       // restored it without that key. Roll the whole step back (redo re-deletes
       // everything it restored) and drop it, like any other peer conflict.
+      // redo() consumed the redo item undo() pushed, so restore the redo stack
+      // to exactly its pre-undo depth rather than popping the user's entry.
       this.undoManager.redo();
       this.undoManager.undoStack.pop();
-      this.undoManager.redoStack.pop();
+      this.undoManager.redoStack.length = redoDepth;
       applied = false;
     }
     stack.unshift(...older);

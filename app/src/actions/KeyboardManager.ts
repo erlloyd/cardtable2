@@ -25,6 +25,26 @@ const PREFIX_TIMEOUT_MS = 2000;
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 
 /**
+ * True when a key event target is a text-entry element (input, textarea,
+ * select, contentEditable), where shortcuts must not fire.
+ */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  // Events dispatched on window/document have no tagName.
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  const tagName = target.tagName.toLowerCase();
+
+  return (
+    tagName === 'input' ||
+    tagName === 'textarea' ||
+    tagName === 'select' ||
+    target.isContentEditable
+  );
+}
+
+/**
  * Manages keyboard shortcuts for actions.
  * Handles shortcut registration, conflict detection, and cross-platform normalization.
  */
@@ -310,20 +330,7 @@ export class KeyboardManager {
    * Check if the user is typing in an input field
    */
   private isTypingContext(event: KeyboardEvent): boolean {
-    // Events dispatched on window/document have no tagName.
-    const target = event.target;
-    if (!(target instanceof HTMLElement)) {
-      return false;
-    }
-
-    const tagName = target.tagName.toLowerCase();
-
-    return (
-      tagName === 'input' ||
-      tagName === 'textarea' ||
-      tagName === 'select' ||
-      target.isContentEditable
-    );
+    return isTypingTarget(event.target);
   }
 
   /**

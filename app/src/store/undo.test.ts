@@ -609,6 +609,31 @@ describe('undo - multiplayer (two docs, provider-origin sync)', () => {
     expect(pb.getObjectYMap(y)).toBeUndefined();
   });
 
+  it("M10c dropped partial-object undo keeps the user's earlier redo entry", () => {
+    const pa = new YjsStore('pa');
+    const pb = new YjsStore('pb');
+    const plink = new Link(pa, pb);
+    const [x, y] = seeded(pa, () => [
+      makeStack(pa, ['x'], 0, 0),
+      makeStack(pa, ['y'], 0, 0),
+    ]);
+    plink.paused = true;
+    pa.deleteObject(x);
+    moveObjects(pa, [{ id: y, pos: pos(50, 0) }]);
+    expect(pa.undo()).toBe(true);
+    expect(getPos(pa, y)).toEqual(pos(0, 0));
+    expect(pa.canRedo()).toBe(true);
+    moveObjects(pb, [{ id: x, pos: pos(999, 0) }]);
+    plink.flush();
+    plink.paused = false;
+
+    expect(pa.undo()).toBe(false);
+    expect(pa.getObjectYMap(x)).toBeUndefined();
+    expect(pa.canRedo()).toBe(true);
+    expect(pa.redo()).toBe(true);
+    expect(getPos(pa, y)).toEqual(pos(50, 0));
+  });
+
   it('M12 redo after peer edit: A moves, A undoes, B moves, A redo -> no-op (B kept)', () => {
     const id = seeded(a, () => makeStack(a, ['a'], 0, 0));
     moveObjects(a, [{ id, pos: pos(100, 0) }]);

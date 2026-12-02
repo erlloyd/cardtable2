@@ -15,6 +15,7 @@ import {
 } from '@headlessui/react';
 import { isTouchDevice } from '../utils/detectTouch';
 import { ActionRegistry } from '../actions/ActionRegistry';
+import { isTypingTarget } from '../actions/KeyboardManager';
 import type { ActionContext } from '../actions/types';
 
 const isMacPlatform = () =>
@@ -80,10 +81,7 @@ export function GlobalMenuBar({
   // props so the window listeners are registered once.
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     // Ignore if typing in an input
-    if (
-      event.target instanceof HTMLInputElement ||
-      event.target instanceof HTMLTextAreaElement
-    ) {
+    if (isTypingTarget(event.target)) {
       return;
     }
 

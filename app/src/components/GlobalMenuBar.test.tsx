@@ -336,6 +336,23 @@ describe('GlobalMenuBar', () => {
       );
     });
 
+    it('Ctrl+Y in a contentEditable element does not redo', async () => {
+      vi.stubGlobal('navigator', { platform: 'Win32' });
+      renderBar();
+      act(() => {
+        moveObjects(store, [{ id, pos: { x: 50, y: 0, r: 0 } }]);
+        store.undo();
+      });
+      const editable = document.createElement('div');
+      // jsdom does not implement isContentEditable
+      Object.defineProperty(editable, 'isContentEditable', { value: true });
+      document.body.appendChild(editable);
+      fireEvent.keyDown(editable, { key: 'y', ctrlKey: true });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(store.canRedo()).toBe(true);
+      editable.remove();
+    });
+
     it('Ctrl+Y does nothing on Mac', async () => {
       vi.stubGlobal('navigator', { platform: 'MacIntel' });
       renderBar();

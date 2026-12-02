@@ -450,7 +450,7 @@ export function registerDefaultActions(): () => void {
   register({
     id: 'undo',
     label: 'Undo',
-    icon: '↶',
+    icon: '↩️',
     shortcut: 'Cmd+Z',
     category: 'Global Actions',
     description: 'Undo your last change',
@@ -463,7 +463,7 @@ export function registerDefaultActions(): () => void {
   register({
     id: 'redo',
     label: 'Redo',
-    icon: '↷',
+    icon: '↪️',
     shortcut: 'Cmd+Shift+Z',
     category: 'Global Actions',
     description: 'Redo the change you just undid',

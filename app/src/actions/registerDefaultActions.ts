@@ -148,13 +148,15 @@ export function registerDefaultActions(): () => void {
     execute: (ctx) => {
       let shuffledCount = 0;
 
-      // Shuffle all selected stacks
-      for (const stackId of ctx.selection.ids) {
-        const success = shuffleStack(ctx.store, stackId);
-        if (success) {
-          shuffledCount++;
+      // Shuffle all selected stacks in one transaction (one undo step)
+      ctx.store.getDoc().transact(() => {
+        for (const stackId of ctx.selection.ids) {
+          const success = shuffleStack(ctx.store, stackId);
+          if (success) {
+            shuffledCount++;
+          }
         }
-      }
+      });
 
       console.log(`Shuffled ${shuffledCount} stack(s)`);
     },
@@ -386,15 +388,17 @@ export function registerDefaultActions(): () => void {
         return;
       }
       const noHomeIds = new Set<string>();
-      for (const id of ctx.selection.ids) {
-        const { result, strandedIds } = discardCardToZone(
-          ctx.store,
-          id,
-          resolveEffectiveAttachmentLayout(ctx.store),
-        );
-        if (result === 'no-home') noHomeIds.add(id);
-        for (const strandedId of strandedIds) noHomeIds.add(strandedId);
-      }
+      ctx.store.getDoc().transact(() => {
+        for (const id of ctx.selection.ids) {
+          const { result, strandedIds } = discardCardToZone(
+            ctx.store,
+            id,
+            resolveEffectiveAttachmentLayout(ctx.store),
+          );
+          if (result === 'no-home') noHomeIds.add(id);
+          for (const strandedId of strandedIds) noHomeIds.add(strandedId);
+        }
+      });
       if (noHomeIds.size > 0) notifyNoDiscardZone(noHomeIds.size);
     },
   });
@@ -534,7 +538,7 @@ export function registerDefaultActions(): () => void {
       'Clear all objects and create a test scene with various object types',
     isAvailable: (ctx) => ctx.selection.count === 0,
     execute: (ctx) => {
-      resetToTestScene(ctx.store);
+      ctx.store.getDoc().transact(() => resetToTestScene(ctx.store));
     },
   });
 

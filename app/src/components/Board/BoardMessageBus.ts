@@ -89,8 +89,25 @@ export class BoardMessageBus {
     BoardHandlerContext
   >();
 
+  // The renderer's unstack/detach write lands before object-drag-started and the
+  // drop after it, so one drag gesture spans several messages. The store's group
+  // is depth-counted, so this flag keeps the bus to a single open per gesture.
+  private gestureGroupOpen = false;
+
   constructor() {
     this.registerHandlers();
+  }
+
+  private openGestureGroup(ctx: BoardHandlerContext): void {
+    if (this.gestureGroupOpen) return;
+    this.gestureGroupOpen = true;
+    ctx.store.beginUndoGroup();
+  }
+
+  private closeGestureGroup(ctx: BoardHandlerContext): void {
+    if (!this.gestureGroupOpen) return;
+    this.gestureGroupOpen = false;
+    ctx.store.endUndoGroup();
   }
 
   private registerHandlers(): void {
@@ -193,6 +210,9 @@ export class BoardMessageBus {
         `[BoardMessageBus] Unstacking top card from ${msg.stackId} to (${msg.pos.x}, ${msg.pos.y})`,
       );
 
+      // The new stack's drag-started and drop follow; they join this step
+      this.openGestureGroup(ctx);
+
       // Validate position data before attempting operation
       if (!isValidPosition(msg.pos)) {
         console.error(
@@ -203,6 +223,7 @@ export class BoardMessageBus {
           },
         );
         ctx.addMessage('❌ Cannot unstack: Invalid position data');
+        this.closeGestureGroup(ctx);
         return;
       }
 
@@ -223,6 +244,7 @@ export class BoardMessageBus {
           );
           // User feedback: Explain why operation failed
           ctx.addMessage('⚠️ Cannot unstack: Stack not found or has no cards');
+          this.closeGestureGroup(ctx);
         }
       } catch (error) {
         console.error(
@@ -238,6 +260,7 @@ export class BoardMessageBus {
         );
         // User feedback: Generic error message for exceptions
         ctx.addMessage('❌ Failed to unstack card. Please try again.');
+        this.closeGestureGroup(ctx);
       }
     });
 
@@ -276,6 +299,8 @@ export class BoardMessageBus {
 
     this.registry.register('detach-card', (msg, ctx) => {
       console.log(`[BoardMessageBus] Detaching card ${msg.cardId}`);
+      // The renderer sends object-drag-started right after, so the group always closes on drag-ended
+      this.openGestureGroup(ctx);
       try {
         const success = detachCard(
           ctx.store,
@@ -400,6 +425,7 @@ export class BoardMessageBus {
     });
 
     this.registry.register('object-drag-started', (_msg, ctx) => {
+      this.openGestureGroup(ctx);
       ctx.setIsCameraActive(true);
       // Hide card preview during drag
       ctx.setHoveredObject(null, false);
@@ -407,6 +433,7 @@ export class BoardMessageBus {
     });
 
     this.registry.register('object-drag-ended', (_msg, ctx) => {
+      this.closeGestureGroup(ctx);
       ctx.setIsCameraActive(false);
       const selectedIds = getSelectedObjectIds(ctx.store);
       if (selectedIds.length > 0) {
@@ -523,6 +550,8 @@ export class BoardMessageBus {
     });
 
     this.registry.register('error', (msg, ctx) => {
+      // DragManager's 2s unstack timeout: no new stack, so no drag-ended will come
+      if (msg.context === 'pointer-unstack') this.closeGestureGroup(ctx);
       ctx.addMessage(`Error: ${msg.error}`);
     });
 

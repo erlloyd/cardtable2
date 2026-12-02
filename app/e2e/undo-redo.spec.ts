@@ -149,4 +149,34 @@ test.describe('Undo / redo shortcuts', () => {
     expect(await cardPos(page)).toEqual(original);
     expect(await selectedBy()).toBe(actorId);
   });
+
+  test('Undo and Redo buttons track availability and run the actions', async ({
+    page,
+  }) => {
+    await openSeededTable(page);
+    const undoButton = page.getByRole('button', { name: 'Undo' });
+    const redoButton = page.getByRole('button', { name: 'Redo' });
+
+    await expect(undoButton).toBeDisabled();
+    await expect(redoButton).toBeDisabled();
+
+    const world = await cardWorldPos(page);
+    const original = await cardPos(page);
+    await page.evaluate(async (from) => {
+      const g = globalThis as unknown as PageGlobals;
+      await g.__ctTest!.drag(from, { x: from.x + 300, y: from.y });
+    }, world);
+    await expect
+      .poll(async () => (await cardPos(page)).x)
+      .toBeGreaterThan(original.x + 250);
+    const dropped = await cardPos(page);
+
+    await expect(undoButton).toBeEnabled();
+    await undoButton.click();
+    await expect.poll(() => cardPos(page)).toEqual(original);
+    await expect(redoButton).toBeEnabled();
+
+    await redoButton.click();
+    await expect.poll(() => cardPos(page)).toEqual(dropped);
+  });
 });

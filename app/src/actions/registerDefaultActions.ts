@@ -447,7 +447,10 @@ export function registerDefaultActions(): () => void {
     description: 'Undo your last change',
     isAvailable: (ctx) => ctx.store.canUndo(),
     execute: (ctx) => {
-      ctx.store.undo();
+      const couldUndo = ctx.store.canUndo();
+      if (!ctx.store.undo() && couldUndo) {
+        showToast("Can't undo - another player changed that.");
+      }
     },
   });
 

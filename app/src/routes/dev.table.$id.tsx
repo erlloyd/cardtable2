@@ -435,6 +435,7 @@ function DevTable() {
 
       {/* Global Menu Bar (M3.5.1-T5) */}
       <GlobalMenuBar
+        actionContext={actionContext}
         interactionMode={interactionMode}
         onInteractionModeChange={setInteractionMode}
         onCommandPaletteOpen={commandPalette.open}

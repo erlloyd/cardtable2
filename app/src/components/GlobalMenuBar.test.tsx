@@ -1,6 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  act,
+} from '@testing-library/react';
 import { GlobalMenuBar } from './GlobalMenuBar';
+import { YjsStore } from '../store/YjsStore';
+import { createObject, moveObjects } from '../store/YjsActions';
+import { UNTRACKED_ORIGIN } from '../store/undo';
+import { ActionRegistry } from '../actions/ActionRegistry';
+import { registerDefaultActions } from '../actions/registerDefaultActions';
+import { buildActionContext } from '../actions/buildActionContext';
+import { ObjectKind, toCardEntries } from '@cardtable2/shared';
 
 describe('GlobalMenuBar', () => {
   let onInteractionModeChange: (mode: 'pan' | 'select') => void;
@@ -235,6 +248,104 @@ describe('GlobalMenuBar', () => {
       expect(onInteractionModeChange).not.toHaveBeenCalled();
 
       document.body.removeChild(textarea);
+    });
+  });
+
+  describe('undo / redo', () => {
+    let store: YjsStore;
+    let unregister: () => void;
+    let id: string;
+
+    const renderBar = () => {
+      const actionContext = buildActionContext(store, []);
+      render(
+        <GlobalMenuBar
+          actionContext={actionContext}
+          interactionMode="pan"
+          onInteractionModeChange={onInteractionModeChange}
+          onCommandPaletteOpen={onCommandPaletteOpen}
+        />,
+      );
+    };
+
+    beforeEach(() => {
+      store = new YjsStore('menu-bar-test');
+      unregister = registerDefaultActions();
+      store.getDoc().transact(() => {
+        id = createObject(store, {
+          kind: ObjectKind.Stack,
+          pos: { x: 0, y: 0, r: 0 },
+          cards: toCardEntries(['a']),
+          faceUp: true,
+        });
+      }, UNTRACKED_ORIGIN);
+    });
+
+    afterEach(() => {
+      unregister();
+      ActionRegistry.getInstance().clear();
+      vi.unstubAllGlobals();
+    });
+
+    it('disables both buttons when there is nothing to undo or redo', () => {
+      renderBar();
+      expect(screen.getByLabelText('Undo')).toBeDisabled();
+      expect(screen.getByLabelText('Redo')).toBeDisabled();
+    });
+
+    it('undo and redo buttons run the actions and track availability', async () => {
+      renderBar();
+      act(() => {
+        moveObjects(store, [{ id, pos: { x: 50, y: 0, r: 0 } }]);
+      });
+      expect(screen.getByLabelText('Undo')).toBeEnabled();
+      expect(screen.getByLabelText('Redo')).toBeDisabled();
+
+      fireEvent.click(screen.getByLabelText('Undo'));
+      await waitFor(() => expect(screen.getByLabelText('Redo')).toBeEnabled());
+      expect(store.getObjectYMap(id)?.get('_pos')).toEqual({
+        x: 0,
+        y: 0,
+        r: 0,
+      });
+      expect(screen.getByLabelText('Undo')).toBeDisabled();
+
+      fireEvent.click(screen.getByLabelText('Redo'));
+      await waitFor(() => expect(screen.getByLabelText('Undo')).toBeEnabled());
+      expect(store.getObjectYMap(id)?.get('_pos')).toEqual({
+        x: 50,
+        y: 0,
+        r: 0,
+      });
+    });
+
+    it('Ctrl+Y redoes off-Mac', async () => {
+      vi.stubGlobal('navigator', { platform: 'Win32' });
+      renderBar();
+      act(() => {
+        moveObjects(store, [{ id, pos: { x: 50, y: 0, r: 0 } }]);
+        store.undo();
+      });
+      fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
+      await waitFor(() =>
+        expect(store.getObjectYMap(id)?.get('_pos')).toEqual({
+          x: 50,
+          y: 0,
+          r: 0,
+        }),
+      );
+    });
+
+    it('Ctrl+Y does nothing on Mac', async () => {
+      vi.stubGlobal('navigator', { platform: 'MacIntel' });
+      renderBar();
+      act(() => {
+        moveObjects(store, [{ id, pos: { x: 50, y: 0, r: 0 } }]);
+        store.undo();
+      });
+      fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(store.canRedo()).toBe(true);
     });
   });
 });

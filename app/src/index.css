@@ -170,6 +170,11 @@ h1 {
   transform: translateY(0);
 }
 
+.global-menu-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .command-palette-trigger,
 .settings-button {
   background-color: rgba(79, 70, 229, 0.9);

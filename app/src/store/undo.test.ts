@@ -437,6 +437,22 @@ describe('undo - gesture grouping', () => {
     expect(s.canRedo()).toBe(false);
   });
 
+  it('subscribers see canUndo() true after undoing one of three steps', () => {
+    const id = seeded(s, () => makeStack(s, ['a']));
+    moveObjects(s, [{ id, pos: { x: 1, y: 0, r: 0 } }]);
+    moveObjects(s, [{ id, pos: { x: 2, y: 0, r: 0 } }]);
+    moveObjects(s, [{ id, pos: { x: 3, y: 0, r: 0 } }]);
+    const seen: Array<{ canUndo: boolean; canRedo: boolean }> = [];
+    s.onUndoStateChange(() =>
+      seen.push({ canUndo: s.canUndo(), canRedo: s.canRedo() }),
+    );
+
+    expect(s.undo()).toBe(true);
+
+    const last = seen[seen.length - 1];
+    expect(last).toEqual({ canUndo: true, canRedo: true });
+  });
+
   it('onUndoStateChange fires on add/pop/clear and unsubscribes', () => {
     const id = seeded(s, () => makeStack(s, ['a']));
     const cb = vi.fn();

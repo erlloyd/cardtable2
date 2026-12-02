@@ -433,19 +433,24 @@ export class BoardMessageBus {
     });
 
     this.registry.register('object-drag-ended', (_msg, ctx) => {
-      this.closeGestureGroup(ctx);
-      ctx.setIsCameraActive(false);
-      const selectedIds = getSelectedObjectIds(ctx.store);
-      if (selectedIds.length > 0) {
-        ctx.setIsWaitingForCoords(true);
-        ctx.renderer.sendMessage({
-          type: 'request-screen-coords',
-          ids: selectedIds,
-        });
+      try {
+        ctx.setIsCameraActive(false);
+        const selectedIds = getSelectedObjectIds(ctx.store);
+        if (selectedIds.length > 0) {
+          ctx.setIsWaitingForCoords(true);
+          ctx.renderer.sendMessage({
+            type: 'request-screen-coords',
+            ids: selectedIds,
+          });
+        }
+        // Preview reappears on the next pointermove: the renderer resets its hover
+        // state at drag end, so that move re-emits object-hovered.
+        // Runs before the group closes: a drop onto the hand panel writes to the
+        // store here and must land in the drag's single undo step.
+        ctx.onBoardDragEnd?.();
+      } finally {
+        this.closeGestureGroup(ctx);
       }
-      // Preview reappears on the next pointermove: the renderer resets its hover
-      // state at drag end, so that move re-emits object-hovered.
-      ctx.onBoardDragEnd?.();
     });
 
     this.registry.register('phantom-drag-feedback', (msg, ctx) => {

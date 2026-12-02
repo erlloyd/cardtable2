@@ -629,9 +629,9 @@ export class YjsStore {
     stack.push(top);
     const applied = this.undoManager.undo() !== null;
     stack.unshift(...older);
-    if (!applied) {
-      for (const callback of this.undoStateCallbacks) callback();
-    }
+    // The manager's own events fire while the older steps are detached, so
+    // subscribers reading canUndo() there see a stale answer; notify again now.
+    for (const callback of this.undoStateCallbacks) callback();
     return applied;
   }
 

@@ -265,6 +265,20 @@ describe('BoardMessageBus drag gesture undo grouping', () => {
     expect(undoCount()).toBe(2);
   });
 
+  it('a store write made by onBoardDragEnd (drop to hand) joins the drag step', async () => {
+    const id = seed(() => makeStack(['a']));
+    ctx.onBoardDragEnd = () => {
+      store.createHand('Hand 1');
+    };
+    await send({ type: 'object-drag-started' });
+    await move(id, 100);
+    await send({ type: 'object-drag-ended' });
+
+    expect(undoCount()).toBe(1);
+    expect(store.getObjectYMap(id)!.get('_pos')?.x).toBe(0);
+    expect(store.getHandIds()).toHaveLength(0);
+  });
+
   describe('abort paths close the group', () => {
     it('unstack timeout error', async () => {
       const deck = seed(() => makeStack(['a', 'b']));

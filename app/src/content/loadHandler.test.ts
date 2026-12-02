@@ -104,6 +104,7 @@ function makeStore(opts: {
     setObject: vi.fn(),
     forEachObject: vi.fn(),
     clearAllObjects: vi.fn(),
+    getDoc: () => ({ transact: (fn: () => void) => fn() }),
   } as unknown as YjsStore;
 }
 

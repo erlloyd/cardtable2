@@ -13,6 +13,7 @@ import type {
 import { throttle, AWARENESS_UPDATE_INTERVAL_MS } from '../utils/throttle';
 import { newId } from '../utils/newId';
 import { runMigrations } from './migrations';
+import { UNTRACKED_ORIGIN } from './undo';
 import type { TableObjectYMap } from './types';
 import { toTableObject } from './types';
 import type { GameAssets } from '../content';
@@ -68,6 +69,9 @@ export class YjsStore {
   // Bumped on every connect()/disconnect() so callbacks from a released
   // connection can tell they are stale.
   private connectionGeneration = 0;
+  private undoManager: Y.UndoManager;
+  private undoGroupDepth = 0;
+  private undoStateCallbacks: Set<() => void> = new Set();
   private actorId: ActorId;
   private ready = false;
   private readyCallbacks: Set<() => void> = new Set();
@@ -141,6 +145,22 @@ export class YjsStore {
 
     // Get or create hands map
     this.hands = this.doc.getMap('hands');
+
+    // Default trackedOrigins ({null}) is the opt-out model: provider and
+    // IndexedDB updates carry their own origin so they are never tracked.
+    // captureTimeout 0 makes one transaction one step (Yjs merges within 500ms
+    // by default). ignoreRemoteMapChanges stays false so undo never overwrites
+    // a peer's later edit.
+    this.undoManager = new Y.UndoManager([this.objects, this.hands], {
+      captureTimeout: 0,
+    });
+
+    const notifyUndoState = () => {
+      for (const callback of this.undoStateCallbacks) callback();
+    };
+    this.undoManager.on('stack-item-added', notifyUndoState);
+    this.undoManager.on('stack-item-popped', notifyUndoState);
+    this.undoManager.on('stack-cleared', notifyUndoState);
 
     this.tableId = tableId;
     this.wsUrl = wsUrl;
@@ -597,6 +617,69 @@ export class YjsStore {
   }
 
   /**
+   * Undo the newest step only. Y.UndoManager.undo() keeps popping until a step
+   * applies, so a newest step a peer fully overwrote would silently undo an
+   * older one; here it is dropped and the call returns false.
+   */
+  undo(): boolean {
+    const stack = this.undoManager.undoStack;
+    const top = stack.pop();
+    if (!top) return false;
+    const older = stack.splice(0);
+    stack.push(top);
+    const applied = this.undoManager.undo() !== null;
+    stack.unshift(...older);
+    // The manager's own events fire while the older steps are detached, so
+    // subscribers reading canUndo() there see a stale answer; notify again now.
+    for (const callback of this.undoStateCallbacks) callback();
+    return applied;
+  }
+
+  redo(): boolean {
+    return this.undoManager.redo() !== null;
+  }
+
+  canUndo(): boolean {
+    return this.undoManager.canUndo();
+  }
+
+  canRedo(): boolean {
+    return this.undoManager.canRedo();
+  }
+
+  /** Fires after the undo or redo stack changes. Returns an unsubscribe. */
+  onUndoStateChange(callback: () => void): () => void {
+    this.undoStateCallbacks.add(callback);
+    return () => {
+      this.undoStateCallbacks.delete(callback);
+    };
+  }
+
+  /**
+   * While a group is open every tracked transaction merges into one undo step.
+   * Nesting-safe: only the outermost begin/end changes capture behaviour.
+   */
+  beginUndoGroup(): void {
+    if (this.undoGroupDepth++ === 0) {
+      this.undoManager.stopCapturing();
+      this.undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+    }
+  }
+
+  /** No-op when no group is open. */
+  endUndoGroup(): void {
+    if (this.undoGroupDepth === 0) return;
+    if (--this.undoGroupDepth === 0) {
+      this.undoManager.captureTimeout = 0;
+      this.undoManager.stopCapturing();
+    }
+  }
+
+  clearUndoHistory(): void {
+    this.undoManager.clear();
+  }
+
+  /**
    * Clear stale selections from previous sessions (M3-T3, M3.6-T2).
    *
    * Called on initialization after IndexedDB loads. Each page load creates a new
@@ -619,7 +702,7 @@ export class YjsStore {
           clearedCount++;
         }
       });
-    });
+    }, UNTRACKED_ORIGIN);
 
     if (clearedCount > 0) {
       console.log(

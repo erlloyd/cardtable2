@@ -32,6 +32,7 @@ import {
   type TableObject,
 } from '@cardtable2/shared';
 import type { YjsStore } from '../store/YjsStore';
+import { UNTRACKED_ORIGIN } from '../store/undo';
 import { createObject, generateTopSortKey } from '../store/YjsActions';
 import {
   loadPlugin,
@@ -593,7 +594,9 @@ export async function loadScenarioByFile(
     // object count. Done after the plugin/scenario fetch succeeds so a failed
     // load doesn't wipe the table. `loadScenarioContent` resets `loadedScenario`
     // metadata immediately afterward.
-    store.clearAllObjects();
+    store.getDoc().transact(() => {
+      store.clearAllObjects();
+    }, UNTRACKED_ORIGIN);
     loadScenarioContent(
       store,
       content,

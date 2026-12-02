@@ -1,5 +1,6 @@
 import type { LoadableEntry } from '@cardtable2/shared';
 import type { YjsStore } from '../store/YjsStore';
+import { UNTRACKED_ORIGIN } from '../store/undo';
 import type { LoadedContent, LoadedScenarioMetadata } from './index';
 import { SCENARIO_OBJECT_ADD_FAILED } from '../constants/errorIds';
 import { ActionRegistry } from '../actions/ActionRegistry';
@@ -145,9 +146,12 @@ export function loadScenarioContent(
   // This ensures React's state updates complete before Y.Doc mutations.
   setTimeout(() => {
     try {
-      for (const [id, obj] of content.objects) {
-        store.setObject(id, obj);
-      }
+      store.getDoc().transact(() => {
+        for (const [id, obj] of content.objects) {
+          store.setObject(id, obj);
+        }
+      }, UNTRACKED_ORIGIN);
+      store.clearUndoHistory();
       console.log(`${logPrefix} Scenario loaded successfully`);
     } catch (error) {
       const errorMessage =

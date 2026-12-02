@@ -93,6 +93,12 @@ vi.mock('../../store/YjsStore', () => {
       createHand(_name: string) {
         return 'mock-hand-id';
       }
+      canUndo() {
+        return false;
+      }
+      canRedo() {
+        return false;
+      }
     },
   };
 });

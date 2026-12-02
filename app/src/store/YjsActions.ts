@@ -29,6 +29,7 @@ import {
   CLEARABLE_ATTACHMENT_KEYS,
 } from './attachmentClear';
 import { CARD_WIDTH, CARD_HEIGHT } from '../renderer/constants';
+import { UNTRACKED_ORIGIN } from './undo';
 
 /**
  * Engine Actions for Yjs-based state manipulation (M3-T2)
@@ -349,7 +350,7 @@ export function selectObjects(
       yMap.set('_selectedBy', actorId);
       selected.push(id);
     });
-  });
+  }, UNTRACKED_ORIGIN);
 
   return { selected, failed };
 }
@@ -400,7 +401,7 @@ export function unselectObjects(
       yMap.set('_selectedBy', null);
       unselected.push(id);
     });
-  });
+  }, UNTRACKED_ORIGIN);
 
   return unselected;
 }
@@ -456,7 +457,7 @@ export function clearAllSelections(
       yMap.set('_selectedBy', null);
       cleared++;
     });
-  });
+  }, UNTRACKED_ORIGIN);
 
   return cleared;
 }

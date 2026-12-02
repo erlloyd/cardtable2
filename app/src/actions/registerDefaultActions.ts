@@ -434,6 +434,32 @@ export function registerDefaultActions(): () => void {
     },
   });
 
+  register({
+    id: 'undo',
+    label: 'Undo',
+    icon: '↩️',
+    shortcut: 'Cmd+Z',
+    category: 'Global Actions',
+    description: 'Undo your last change',
+    isAvailable: (ctx) => ctx.store.canUndo(),
+    execute: (ctx) => {
+      ctx.store.undo();
+    },
+  });
+
+  register({
+    id: 'redo',
+    label: 'Redo',
+    icon: '↪️',
+    shortcut: 'Cmd+Shift+Z',
+    category: 'Global Actions',
+    description: 'Redo the change you just undid',
+    isAvailable: (ctx) => ctx.store.canRedo(),
+    execute: (ctx) => {
+      ctx.store.redo();
+    },
+  });
+
   // Global action: Clear All (only when nothing selected)
   register({
     id: 'test-clear',
